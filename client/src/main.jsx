@@ -1,0 +1,54 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import './styles.css';
+
+import { AuthProvider } from './auth/AuthContext.jsx';
+import ProtectedRoute from './auth/ProtectedRoute.jsx';
+import AppLayout from './components/AppLayout.jsx';
+import ToastProvider from './components/ToastProvider.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import BillHistory from './pages/BillHistory.jsx';
+import Dues from './pages/Dues.jsx';
+import Login from './pages/Login.jsx';
+import Customers from './pages/Customers.jsx';
+import Inventory from './pages/Inventory.jsx';
+import NewBill from './pages/NewBill.jsx';
+import Payments from './pages/Payments.jsx';
+import Reports from './pages/Reports.jsx';
+import Settings from './pages/Settings.jsx';
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <ToastProvider>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route index element={<Navigate to="/dashboard" replace />} />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/customers" element={<Customers />} />
+                <Route path="/inventory" element={<Inventory />} />
+                <Route path="/new-bill" element={<NewBill />} />
+                <Route path="/bill-history" element={<BillHistory />} />
+                <Route path="/payments" element={<Payments />} />
+                <Route path="/dues" element={<Dues />} />
+                <Route path="/reports" element={<Reports />} />
+                <Route path="/settings" element={<Settings />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </ToastProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);

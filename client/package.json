@@ -1,0 +1,24 @@
+{
+  "name": "factoryledger-client",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "axios": "^1.7.9",
+    "lucide-react": "^1.22.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.1.1",
+    "recharts": "^3.9.1",
+    "vite": "^6.0.7"
+  },
+  "scripts": {
+    "start": "vite --configLoader native --host 0.0.0.0 --port 5173",
+    "dev": "vite --configLoader native --host 0.0.0.0 --port 5173",
+    "build": "vite build --configLoader native",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "rollup-plugin-visualizer": "^7.0.1"
+  }
+}
