@@ -1,7 +1,28 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { FieldError, fieldProps } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
+
+function validateLoginField(name, value) {
+  const trimmedValue = String(value || '').trim();
+
+  if (name === 'email') {
+    if (!trimmedValue) {
+      return 'Email is required';
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedValue)) {
+      return 'Enter a valid email address';
+    }
+  }
+
+  if (name === 'password' && !value) {
+    return 'Password is required';
+  }
+
+  return '';
+}
 
 function Login() {
   const { isAuthenticated, login } = useAuth();
@@ -9,25 +30,46 @@ function Login() {
   const location = useLocation();
   const navigate = useNavigate();
   const [form, setForm] = useState({ email: '', password: '' });
+  const [touched, setTouched] = useState({});
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const redirectTo = location.state?.from?.pathname || '/dashboard';
+  const fieldErrors = {
+    email: validateLoginField('email', form.email),
+    password: validateLoginField('password', form.password),
+  };
 
   if (isAuthenticated) {
     return <Navigate to={redirectTo} replace />;
   }
 
   function updateField(event) {
+    const { name, value } = event.target;
+    setTouched((current) => ({ ...current, [name]: true }));
+    setError('');
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }));
+  }
+
+  function touchField(event) {
+    setTouched((current) => ({ ...current, [event.target.name]: true }));
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setTouched({ email: true, password: true });
     setError('');
+
+    const validationError = fieldErrors.email || fieldErrors.password;
+    if (validationError) {
+      setError(validationError);
+      toast.warning(validationError);
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -59,17 +101,20 @@ function Login() {
           </div>
         </div>
 
-        <form className="login-form" onSubmit={handleSubmit}>
+        <form className="login-form" onSubmit={handleSubmit} noValidate>
           <label>
             Email
             <input
               autoComplete="email"
               name="email"
+              onBlur={touchField}
               onChange={updateField}
               required
               type="email"
               value={form.email}
+              {...fieldProps(touched.email ? fieldErrors.email : '', 'login-email-error')}
             />
+            <FieldError id="login-email-error" message={touched.email ? fieldErrors.email : ''} />
           </label>
 
           <label>
@@ -77,11 +122,14 @@ function Login() {
             <input
               autoComplete="current-password"
               name="password"
+              onBlur={touchField}
               onChange={updateField}
               required
               type="password"
               value={form.password}
+              {...fieldProps(touched.password ? fieldErrors.password : '', 'login-password-error')}
             />
+            <FieldError id="login-password-error" message={touched.password ? fieldErrors.password : ''} />
           </label>
 
           {error ? <p className="form-error">{error}</p> : null}

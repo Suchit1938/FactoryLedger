@@ -33,6 +33,26 @@ function roundMoney(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
+function dateRangeQuery(from, to) {
+  const range = {};
+
+  if (from) {
+    const fromDate = new Date(`${from}T00:00:00.000Z`);
+    if (!Number.isNaN(fromDate.getTime())) {
+      range.$gte = fromDate;
+    }
+  }
+
+  if (to) {
+    const toDate = new Date(`${to}T23:59:59.999Z`);
+    if (!Number.isNaN(toDate.getTime())) {
+      range.$lte = toDate;
+    }
+  }
+
+  return Object.keys(range).length ? range : null;
+}
+
 function toTitleCase(value) {
   return String(value || '')
     .split(/[\s-]+/)
@@ -89,6 +109,8 @@ function serializeBill(bill) {
     paidAmount: bill.paidAmount,
     dueAmount: bill.dueAmount,
     status: bill.status,
+    cancelledAt: bill.cancelledAt,
+    cancelReason: bill.cancelReason,
     note: bill.note,
     createdAt: bill.createdAt,
     updatedAt: bill.updatedAt,
@@ -110,6 +132,7 @@ async function listBills(req, res, next) {
     const search = normalizeSearch(req.query.search);
     const customerId = optionalObjectId(req.query.customer, 'Customer id');
     const status = String(req.query.status || '').trim();
+    const createdAt = dateRangeQuery(req.query.from, req.query.to);
     const query = {};
 
     if (customerId) {
@@ -118,8 +141,12 @@ async function listBills(req, res, next) {
 
     if (status === 'due') {
       query.dueAmount = { $gt: 0 };
-    } else if (['paid', 'partial', 'unpaid'].includes(status)) {
+    } else if (['paid', 'partial', 'unpaid', 'cancelled'].includes(status)) {
       query.status = status;
+    }
+
+    if (createdAt) {
+      query.createdAt = createdAt;
     }
 
     if (search) {
@@ -324,7 +351,93 @@ async function createBill(req, res, next) {
   }
 }
 
+async function cancelBill(req, res, next) {
+  const session = await mongoose.startSession();
+
+  try {
+    let cancelledBill;
+
+    await session.withTransaction(async () => {
+      const bill = await Bill.findById(requireObjectId(req.params.id, 'Bill id')).session(session);
+
+      if (!bill) {
+        const error = new Error('Bill not found');
+        error.statusCode = 404;
+        throw error;
+      }
+
+      if (bill.status === 'cancelled') {
+        const error = new Error('Bill is already cancelled');
+        error.statusCode = 400;
+        throw error;
+      }
+
+      if (bill.paidAmount > 0) {
+        const error = new Error('Bills with recorded payments cannot be cancelled. Reverse or adjust the payment first.');
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const reason = normalizeText(req.body.reason, 500, 'Cancel reason');
+      if (!reason) {
+        const error = new Error('Cancel reason is required');
+        error.statusCode = 400;
+        throw error;
+      }
+
+      for (const item of bill.items) {
+        const product = await Product.findById(item.product).session(session);
+        if (!product) {
+          continue;
+        }
+
+        const previousStock = product.currentStock;
+        const newStock = roundMoney(previousStock + Number(item.quantity || 0));
+        product.currentStock = newStock;
+        await product.save({ session });
+
+        await StockMovement.create(
+          [
+            {
+              product: product._id,
+              type: 'in',
+              quantity: item.quantity,
+              previousStock,
+              newStock,
+              reason: 'return',
+              note: `Cancelled ${bill.billNumber}: ${reason}`,
+              bill: bill._id,
+              createdBy: req.user._id,
+            },
+          ],
+          { session }
+        );
+      }
+
+      const customer = await Customer.findById(bill.customer).session(session);
+      if (customer) {
+        customer.currentDue = roundMoney(Math.max(0, customer.currentDue - bill.dueAmount));
+        await customer.save({ session });
+      }
+
+      bill.dueAmount = 0;
+      bill.status = 'cancelled';
+      bill.cancelledAt = new Date();
+      bill.cancelReason = reason;
+      await bill.save({ session });
+      cancelledBill = bill;
+    });
+
+    res.json({ bill: serializeBill(cancelledBill) });
+  } catch (error) {
+    next(error);
+  } finally {
+    await session.endSession();
+  }
+}
+
 module.exports = {
+  cancelBill,
   createBill,
   getBill,
   listBills,

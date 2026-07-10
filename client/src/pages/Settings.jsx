@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { settingsApi } from '../services/api';
+import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import {
   isValidGstin,
@@ -20,13 +21,51 @@ const emptySettings = {
   billTitle: '',
 };
 
+function validateSettingsFields(form) {
+  const errors = {};
+
+  if (!form.companyName.trim()) {
+    errors.companyName = 'Company name is required';
+  } else if (form.companyName.trim().length > 100) {
+    errors.companyName = 'Company name must be 100 characters or less';
+  }
+
+  if (form.phone && !isValidIndianPhone(form.phone)) {
+    errors.phone = 'Phone number must be a valid Indian mobile number';
+  }
+
+  if (!isValidGstin(form.gstNumber)) {
+    errors.gstNumber = 'GST number must be a valid GSTIN';
+  }
+
+  if (form.billTitle.length > 80) {
+    errors.billTitle = 'Bill title must be 80 characters or less';
+  }
+
+  if (!isValidHttpUrl(form.logoUrl)) {
+    errors.logoUrl = 'Logo URL must be a valid http or https URL';
+  }
+
+  if (form.address.length > 700) {
+    errors.address = 'Address must be 700 characters or less';
+  }
+
+  if (form.footerNote.length > 300) {
+    errors.footerNote = 'Footer note must be 300 characters or less';
+  }
+
+  return errors;
+}
+
 function Settings() {
   const toast = useToast();
   const [form, setForm] = useState(emptySettings);
+  const [touched, setTouched] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const fieldErrors = validateSettingsFields(form);
 
   useEffect(() => {
     async function loadSettings() {
@@ -59,17 +98,41 @@ function Settings() {
   }, []);
 
   function updateField(event) {
+    const { name, value } = event.target;
+    setTouched((current) => ({ ...current, [name]: true }));
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }));
     setSuccess('');
+    setError('');
+  }
+
+  function touchField(event) {
+    setTouched((current) => ({ ...current, [event.target.name]: true }));
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setTouched({
+      companyName: true,
+      phone: true,
+      gstNumber: true,
+      billTitle: true,
+      logoUrl: true,
+      address: true,
+      footerNote: true,
+    });
     setError('');
     setSuccess('');
+    const validationError = Object.values(fieldErrors)[0];
+
+    if (validationError) {
+      setError(validationError);
+      toast.warning(validationError);
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -163,7 +226,16 @@ function Settings() {
           <form className="workspace-panel customer-form settings-form" onSubmit={handleSubmit}>
             <label>
               Company Name
-              <input maxLength="100" name="companyName" onChange={updateField} required value={form.companyName} />
+              <input
+                maxLength="100"
+                name="companyName"
+                onBlur={touchField}
+                onChange={updateField}
+                required
+                value={form.companyName}
+                {...fieldProps(touchedError(fieldErrors, touched, 'companyName'), 'settings-company-name-error')}
+              />
+              <FieldError id="settings-company-name-error" message={touchedError(fieldErrors, touched, 'companyName')} />
             </label>
 
             <label>
@@ -172,38 +244,85 @@ function Settings() {
                 inputMode="numeric"
                 maxLength="12"
                 name="phone"
+                onBlur={touchField}
                 onChange={updateField}
                 pattern="(?:91)?[6-9][0-9]{9}"
                 placeholder="Enter factory phone number"
                 value={form.phone}
+                {...fieldProps(touchedError(fieldErrors, touched, 'phone'), 'settings-phone-error')}
               />
+              <FieldError id="settings-phone-error" message={touchedError(fieldErrors, touched, 'phone')} />
             </label>
 
             <label>
               GST Number
-              <input maxLength="15" name="gstNumber" onChange={updateField} placeholder="Enter GST number" value={form.gstNumber} />
+              <input
+                maxLength="15"
+                name="gstNumber"
+                onBlur={touchField}
+                onChange={updateField}
+                placeholder="Enter GST number"
+                value={form.gstNumber}
+                {...fieldProps(touchedError(fieldErrors, touched, 'gstNumber'), 'settings-gst-error')}
+              />
+              <FieldError id="settings-gst-error" message={touchedError(fieldErrors, touched, 'gstNumber')} />
             </label>
 
             <label>
               Bill Title
-              <input maxLength="80" name="billTitle" onChange={updateField} value={form.billTitle} />
+              <input
+                maxLength="80"
+                name="billTitle"
+                onBlur={touchField}
+                onChange={updateField}
+                value={form.billTitle}
+                {...fieldProps(touchedError(fieldErrors, touched, 'billTitle'), 'settings-bill-title-error')}
+              />
+              <FieldError id="settings-bill-title-error" message={touchedError(fieldErrors, touched, 'billTitle')} />
             </label>
 
 
 
             <label className="field-wide">
               Logo URL
-              <input maxLength="500" name="logoUrl" onChange={updateField} placeholder="Enter logo URL" value={form.logoUrl} />
+              <input
+                maxLength="500"
+                name="logoUrl"
+                onBlur={touchField}
+                onChange={updateField}
+                placeholder="Enter logo URL"
+                value={form.logoUrl}
+                {...fieldProps(touchedError(fieldErrors, touched, 'logoUrl'), 'settings-logo-url-error')}
+              />
+              <FieldError id="settings-logo-url-error" message={touchedError(fieldErrors, touched, 'logoUrl')} />
             </label>
 
             <label className="field-wide">
               Address
-              <textarea maxLength="700" name="address" onChange={updateField} rows="3" value={form.address} />
+              <textarea
+                maxLength="700"
+                name="address"
+                onBlur={touchField}
+                onChange={updateField}
+                rows="3"
+                value={form.address}
+                {...fieldProps(touchedError(fieldErrors, touched, 'address'), 'settings-address-error')}
+              />
+              <FieldError id="settings-address-error" message={touchedError(fieldErrors, touched, 'address')} />
             </label>
 
             <label className="field-wide">
               Footer Note
-              <textarea maxLength="300" name="footerNote" onChange={updateField} rows="3" value={form.footerNote} />
+              <textarea
+                maxLength="300"
+                name="footerNote"
+                onBlur={touchField}
+                onChange={updateField}
+                rows="3"
+                value={form.footerNote}
+                {...fieldProps(touchedError(fieldErrors, touched, 'footerNote'), 'settings-footer-note-error')}
+              />
+              <FieldError id="settings-footer-note-error" message={touchedError(fieldErrors, touched, 'footerNote')} />
             </label>
 
             <div className="form-actions field-wide">

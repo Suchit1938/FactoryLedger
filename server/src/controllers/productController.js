@@ -334,6 +334,60 @@ async function stockInProduct(req, res, next) {
   }
 }
 
+async function adjustProductStock(req, res, next) {
+  try {
+    const product = await Product.findById(requireObjectId(req.params.id, 'Product id'));
+
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    if (!product.isActive) {
+      return res.status(400).json({ message: 'Inactive products cannot be adjusted' });
+    }
+
+    const quantity = parsePositiveNumber(req.body.quantity, 'Quantity');
+    const movementType = normalizeChoice(req.body.type || 'out');
+    const reason = normalizeChoice(req.body.reason || 'adjustment');
+
+    if (!['in', 'out'].includes(movementType)) {
+      return res.status(400).json({ message: 'Stock movement type must be in or out' });
+    }
+
+    if (!movementReasons.includes(reason) || reason === 'sale') {
+      return res.status(400).json({ message: 'Stock adjustment reason must be purchase, return, wastage, or adjustment' });
+    }
+
+    const previousStock = product.currentStock;
+    const newStock = movementType === 'in' ? previousStock + quantity : previousStock - quantity;
+
+    if (newStock < 0) {
+      return res.status(400).json({ message: 'Stock adjustment cannot make stock negative' });
+    }
+
+    product.currentStock = newStock;
+    await product.save();
+
+    const movement = await createMovement({
+      product,
+      type: movementType,
+      quantity,
+      previousStock,
+      newStock,
+      reason,
+      note: validateText(req.body.note, 500, 'Note'),
+      userId: req.user._id,
+    });
+
+    res.json({
+      product: serializeProduct(product),
+      movement: serializeMovement(movement),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function bulkStockInProducts(req, res, next) {
   try {
     const { items, reason: globalReason, note: globalNote } = req.body;
@@ -408,6 +462,7 @@ async function deactivateProduct(req, res, next) {
 }
 
 module.exports = {
+  adjustProductStock,
   bulkStockInProducts,
   createProduct,
   deactivateProduct,

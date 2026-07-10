@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { billApi, customerApi, paymentApi, productApi } from '../services/api';
+import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import {
   isNonNegativeMoney,
@@ -61,6 +62,82 @@ function toTitleCase(value) {
     .join(' ');
 }
 
+function validateCustomerFields(form, cupSizesByCategory) {
+  const errors = {};
+
+  if (!form.name.trim()) {
+    errors.name = 'Customer name is required';
+  } else if (form.name.trim().length > 100) {
+    errors.name = 'Customer name must be 100 characters or less';
+  }
+
+  if (!form.phone.trim()) {
+    errors.phone = 'Phone number is required';
+  } else if (!isValidIndianPhone(form.phone)) {
+    errors.phone = 'Phone number must be a valid Indian mobile number';
+  }
+
+  if (!isNonNegativeMoney(form.openingDue)) {
+    errors.openingDue = 'Opening due must be a non-negative amount with at most 2 decimal places';
+  }
+
+  if (form.address.length > 500) {
+    errors.address = 'Address must be 500 characters or less';
+  }
+
+  if (form.notes.length > 500) {
+    errors.notes = 'Notes must be 500 characters or less';
+  }
+
+  const rateKeys = [];
+  (form.rateOverrides || []).forEach((rateOverride, index) => {
+    if (!rateOverride.category && !rateOverride.variety && !rateOverride.rate) {
+      return;
+    }
+
+    if (!rateOverride.category) {
+      errors[`rateOverrides.${index}.category`] = 'Select product category';
+    }
+
+    if (!rateOverride.variety) {
+      errors[`rateOverrides.${index}.variety`] = 'Select cup size';
+    } else if (!cupSizesByCategory.get(rateOverride.category)?.has(rateOverride.variety)) {
+      errors[`rateOverrides.${index}.variety`] = 'Choose a cup size already added in products';
+    }
+
+    if (!isPositiveMoney(rateOverride.rate)) {
+      errors[`rateOverrides.${index}.rate`] = 'Rate must be greater than zero and use at most 2 decimals';
+    }
+
+    if (rateOverride.category && rateOverride.variety) {
+      const key = `${rateOverride.category.toLowerCase()}|${String(rateOverride.variety).toLowerCase()}`;
+      if (rateKeys.includes(key)) {
+        errors[`rateOverrides.${index}.variety`] = 'Duplicate category and cup size rate';
+      }
+      rateKeys.push(key);
+    }
+  });
+
+  return errors;
+}
+
+function validateBillPaymentFields(form, dueAmount) {
+  const errors = {};
+  const amount = Number(form.amount || 0);
+
+  if (!form.amount) {
+    errors.amount = 'Payment amount is required';
+  } else if (!isPositiveMoney(form.amount) || amount > dueAmount) {
+    errors.amount = `Amount must be between 1 and ${formatMoney(dueAmount)} with at most 2 decimal places`;
+  }
+
+  if (form.note.length > 500) {
+    errors.note = 'Payment note must be 500 characters or less';
+  }
+
+  return errors;
+}
+
 function CustomerForm({ customer, onCancel, onSaved, products }) {
   const toast = useToast();
   const [form, setForm] = useState(() =>
@@ -80,6 +157,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
       }
       : emptyForm
   );
+  const [touched, setTouched] = useState({});
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const categoryOptions = useMemo(
@@ -101,12 +179,23 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
 
     return grouped;
   }, [products]);
+  const fieldErrors = useMemo(
+    () => validateCustomerFields(form, cupSizesByCategory),
+    [cupSizesByCategory, form]
+  );
 
   function updateField(event) {
+    const { name, value } = event.target;
+    setTouched((current) => ({ ...current, [name]: true }));
+    setError('');
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }));
+  }
+
+  function touchField(event) {
+    setTouched((current) => ({ ...current, [event.target.name]: true }));
   }
 
   function addRateOverride() {
@@ -125,6 +214,8 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
   }
 
   function updateRateOverride(index, field, value) {
+    setTouched((current) => ({ ...current, [`rateOverrides.${index}.${field}`]: true }));
+    setError('');
     setForm((current) => ({
       ...current,
       rateOverrides: current.rateOverrides.map((rateOverride, rateIndex) =>
@@ -148,7 +239,27 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setTouched({
+      name: true,
+      phone: true,
+      openingDue: true,
+      address: true,
+      notes: true,
+      ...Object.fromEntries((form.rateOverrides || []).flatMap((_rateOverride, index) => [
+        [`rateOverrides.${index}.category`, true],
+        [`rateOverrides.${index}.variety`, true],
+        [`rateOverrides.${index}.rate`, true],
+      ])),
+    });
     setError('');
+    const validationError = Object.values(fieldErrors)[0];
+
+    if (validationError) {
+      setError(validationError);
+      toast.warning(validationError);
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -274,7 +385,17 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
 
         <label>
           Customer Name
-          <input maxLength="100" name="name" onChange={updateField} placeholder="Enter customer name" required value={form.name} />
+          <input
+            maxLength="100"
+            name="name"
+            onBlur={touchField}
+            onChange={updateField}
+            placeholder="Enter customer name"
+            required
+            value={form.name}
+            {...fieldProps(touchedError(fieldErrors, touched, 'name'), 'customer-name-error')}
+          />
+          <FieldError id="customer-name-error" message={touchedError(fieldErrors, touched, 'name')} />
         </label>
 
         <label>
@@ -283,12 +404,15 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
             inputMode="numeric"
             maxLength="12"
             name="phone"
+            onBlur={touchField}
             onChange={updateField}
             pattern="(?:91)?[6-9][0-9]{9}"
             placeholder="Enter phone number"
             required
             value={form.phone}
+            {...fieldProps(touchedError(fieldErrors, touched, 'phone'), 'customer-phone-error')}
           />
+          <FieldError id="customer-phone-error" message={touchedError(fieldErrors, touched, 'phone')} />
         </label>
 
         <label>
@@ -296,11 +420,14 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
           <input
             min="0"
             name="openingDue"
+            onBlur={touchField}
             onChange={updateField}
             step="0.01"
             type="number"
             value={form.openingDue}
+            {...fieldProps(touchedError(fieldErrors, touched, 'openingDue'), 'customer-opening-due-error')}
           />
+          <FieldError id="customer-opening-due-error" message={touchedError(fieldErrors, touched, 'openingDue')} />
         </label>
 
         <div className="field-wide rate-list-editor">
@@ -325,9 +452,11 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
                   <label>
                     Product Category
                     <select
+                      onBlur={() => setTouched((current) => ({ ...current, [`rateOverrides.${index}.category`]: true }))}
                       onChange={(event) => updateRateOverride(index, 'category', event.target.value)}
                       required
                       value={rateOverride.category}
+                      {...fieldProps(touchedError(fieldErrors, touched, `rateOverrides.${index}.category`), `customer-rate-${index}-category-error`)}
                     >
                       <option value="">Select the product category</option>
                       {categoryOptions.map((category) => (
@@ -336,14 +465,17 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
                         </option>
                       ))}
                     </select>
+                    <FieldError id={`customer-rate-${index}-category-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.category`)} />
                   </label>
 
                   <label>
                     Cup Size (ml)
                     <select
+                      onBlur={() => setTouched((current) => ({ ...current, [`rateOverrides.${index}.variety`]: true }))}
                       onChange={(event) => updateRateOverride(index, 'variety', event.target.value)}
                       required
                       value={rateOverride.variety}
+                      {...fieldProps(touchedError(fieldErrors, touched, `rateOverrides.${index}.variety`), `customer-rate-${index}-variety-error`)}
                     >
                       <option value="">Select the cup size</option>
                       {Array.from(cupSizesByCategory.get(rateOverride.category) || [])
@@ -354,15 +486,16 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
                           </option>
                         ))}
                     </select>
+                    <FieldError id={`customer-rate-${index}-variety-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.variety`)} />
                   </label>
 
                   <label>
-                    Rate Type
+                    Rate Unit
                     <select
                       onChange={(event) => updateRateOverride(index, 'rateMode', event.target.value)}
                       value={rateOverride.rateMode || 'piece'}
                     >
-                      <option value="piece">Per piece / cup</option>
+                      <option value="piece">Per cup</option>
                       <option value="packet">Per packet</option>
                     </select>
                   </label>
@@ -371,12 +504,15 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
                     Customer Rate
                     <input
                       min="0.01"
+                      onBlur={() => setTouched((current) => ({ ...current, [`rateOverrides.${index}.rate`]: true }))}
                       onChange={(event) => updateRateOverride(index, 'rate', event.target.value)}
                       required
                       step="0.01"
                       type="number"
                       value={rateOverride.rate}
+                      {...fieldProps(touchedError(fieldErrors, touched, `rateOverrides.${index}.rate`), `customer-rate-${index}-amount-error`)}
                     />
+                    <FieldError id={`customer-rate-${index}-amount-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.rate`)} />
                   </label>
 
                   <button className="secondary-button" type="button" onClick={() => removeRateOverride(index)}>
@@ -395,12 +531,30 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
 
         <label className="field-wide">
           Address / Delivery Area
-          <textarea maxLength="500" name="address" onChange={updateField} rows="3" value={form.address} />
+          <textarea
+            maxLength="500"
+            name="address"
+            onBlur={touchField}
+            onChange={updateField}
+            rows="3"
+            value={form.address}
+            {...fieldProps(touchedError(fieldErrors, touched, 'address'), 'customer-address-error')}
+          />
+          <FieldError id="customer-address-error" message={touchedError(fieldErrors, touched, 'address')} />
         </label>
 
         <label className="field-wide">
           Customer Notes
-          <textarea maxLength="500" name="notes" onChange={updateField} rows="3" value={form.notes} />
+          <textarea
+            maxLength="500"
+            name="notes"
+            onBlur={touchField}
+            onChange={updateField}
+            rows="3"
+            value={form.notes}
+            {...fieldProps(touchedError(fieldErrors, touched, 'notes'), 'customer-notes-error')}
+          />
+          <FieldError id="customer-notes-error" message={touchedError(fieldErrors, touched, 'notes')} />
         </label>
 
         {error ? <p className="form-error field-wide">{error}</p> : null}
@@ -424,6 +578,7 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
   const [paymentForm, setPaymentForm] = useState({ amount: '', method: 'cash', note: '' });
   const [paymentError, setPaymentError] = useState('');
   const [paymentSuccess, setPaymentSuccess] = useState('');
+  const [paymentTouched, setPaymentTouched] = useState({});
   const [isSavingPayment, setIsSavingPayment] = useState(false);
   const ledgerSummary = useMemo(() => {
     const totalBilled = bills.reduce((total, bill) => total + Number(bill.total || 0), 0);
@@ -445,6 +600,10 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
       totalPaid,
     };
   }, [bills, payments]);
+  const paymentFieldErrors = useMemo(
+    () => validateBillPaymentFields(paymentForm, paymentBill?.dueAmount || 0),
+    [paymentBill?.dueAmount, paymentForm]
+  );
 
   function openBillPayment(bill) {
     setPaymentBill(bill);
@@ -455,12 +614,15 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
     });
     setPaymentError('');
     setPaymentSuccess('');
+    setPaymentTouched({});
   }
 
   function updatePaymentField(event) {
+    const { name, value } = event.target;
+    setPaymentTouched((current) => ({ ...current, [name]: true }));
     setPaymentForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }));
     setPaymentError('');
     setPaymentSuccess('');
@@ -469,6 +631,7 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
   function closePaymentForm() {
     setPaymentBill(null);
     setPaymentForm({ amount: '', method: 'cash', note: '' });
+    setPaymentTouched({});
     setPaymentError('');
   }
 
@@ -476,6 +639,14 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
     event.preventDefault();
 
     if (!paymentBill) {
+      return;
+    }
+
+    setPaymentTouched({ amount: true, note: true });
+    const validationError = paymentFieldErrors.amount || paymentFieldErrors.note;
+    if (validationError) {
+      setPaymentError(validationError);
+      toast.warning(validationError);
       return;
     }
 
@@ -581,6 +752,12 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
         <Link to="/new-bill">New bill</Link>
         <Link to="/payments">Add payment</Link>
         <Link to="/dues">View dues</Link>
+        <button type="button" onClick={() => {
+          toast.info('Opening print dialog for this customer ledger.');
+          window.print();
+        }}>
+          Print ledger
+        </button>
         <button type="button" onClick={() => onEdit(customer)}>
           Edit customer
         </button>
@@ -603,7 +780,7 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
             {customer.rateOverrides.map((rateOverride) => (
               <div className="movement-item" key={`${rateOverride.category}-${rateOverride.variety}`}>
                 <strong>{rateOverride.categoryLabelSnapshot || toTitleCase(rateOverride.category)} / {rateOverride.variety}ml</strong>
-                <span>{formatMoney(rateOverride.rate)} / {rateOverride.rateMode === 'piece' ? 'piece' : 'packet'}</span>
+                <span>{formatMoney(rateOverride.rate)} / {rateOverride.rateMode === 'piece' ? 'cup' : 'packet'}</span>
               </div>
             ))}
           </div>
@@ -694,12 +871,15 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
               max={paymentBill.dueAmount}
               min="0.01"
               name="amount"
+              onBlur={() => setPaymentTouched((current) => ({ ...current, amount: true }))}
               onChange={updatePaymentField}
               required
               step="0.01"
               type="number"
               value={paymentForm.amount}
+              {...fieldProps(touchedError(paymentFieldErrors, paymentTouched, 'amount'), 'customer-payment-amount-error')}
             />
+            <FieldError id="customer-payment-amount-error" message={touchedError(paymentFieldErrors, paymentTouched, 'amount')} />
           </label>
 
           <label>
@@ -715,7 +895,16 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
 
           <label className="field-wide">
             Note
-            <textarea maxLength="500" name="note" onChange={updatePaymentField} rows="2" value={paymentForm.note} />
+            <textarea
+              maxLength="500"
+              name="note"
+              onBlur={() => setPaymentTouched((current) => ({ ...current, note: true }))}
+              onChange={updatePaymentField}
+              rows="2"
+              value={paymentForm.note}
+              {...fieldProps(touchedError(paymentFieldErrors, paymentTouched, 'note'), 'customer-payment-note-error')}
+            />
+            <FieldError id="customer-payment-note-error" message={touchedError(paymentFieldErrors, paymentTouched, 'note')} />
           </label>
 
           <div className="form-actions field-wide">
@@ -757,6 +946,28 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
   );
 }
 
+function ConfirmDialog({ actionLabel, isBusy, message, onCancel, onConfirm, title }) {
+  return (
+    <div className="modal-backdrop">
+      <section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+        <div>
+          <span className="detail-eyebrow">Confirm action</span>
+          <h2 id="confirm-title">{title}</h2>
+          <p>{message}</p>
+        </div>
+        <div className="form-actions">
+          <button className="secondary-button" type="button" onClick={onCancel}>
+            Keep active
+          </button>
+          <button className="btn-danger-soft" disabled={isBusy} type="button" onClick={onConfirm}>
+            {isBusy ? 'Working...' : actionLabel}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function Customers() {
   const toast = useToast();
   const [customers, setCustomers] = useState([]);
@@ -767,7 +978,9 @@ function Customers() {
   const [customerBills, setCustomerBills] = useState([]);
   const [customerPayments, setCustomerPayments] = useState([]);
   const [editingCustomer, setEditingCustomer] = useState(null);
+  const [deactivateCustomer, setDeactivateCustomer] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isDeactivating, setIsDeactivating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingLedger, setIsLoadingLedger] = useState(false);
   const [error, setError] = useState('');
@@ -861,23 +1074,21 @@ function Customers() {
   }
 
   async function handleDeactivate(customer) {
-    const confirmed = window.confirm(`Deactivate ${customer.name}?`);
-    if (!confirmed) {
-      toast.info('Customer deactivation cancelled.');
-      return;
-    }
-
+    setIsDeactivating(true);
     try {
       await customerApi.deactivate(customer.id);
       toast.success('Customer deactivated.');
       if (selectedCustomer?.id === customer.id) {
         setSelectedCustomer(null);
       }
+      setDeactivateCustomer(null);
       await loadCustomers();
     } catch (apiError) {
       const message = apiError.response?.data?.message || 'Unable to deactivate customer';
       setError(message);
       toast.error(message);
+    } finally {
+      setIsDeactivating(false);
     }
   }
 
@@ -959,7 +1170,7 @@ function Customers() {
                 <tbody>
                   {customers.map((customer) => (
                     <tr className={selectedCustomer?.id === customer.id ? 'selected-row' : ''} key={customer.id}>
-                      <td>
+                      <td data-label="Customer">
                         <button
                           className="table-link"
                           type="button"
@@ -969,20 +1180,20 @@ function Customers() {
                         </button>
                         <p className="table-subtext">{customer.phone}</p>
                       </td>
-                      <td className={customer.currentDue > 0 ? 'amount-due' : ''}>
+                      <td data-label="Current due" className={customer.currentDue > 0 ? 'amount-due' : ''}>
                         {formatMoney(customer.currentDue)}
                       </td>
-                      <td>{formatDate(customer.lastBillAt)}</td>
-                      <td>{formatDate(customer.lastPaymentAt)}</td>
-                      <td>{customer.totalBills || 0}</td>
+                      <td data-label="Last bill">{formatDate(customer.lastBillAt)}</td>
+                      <td data-label="Last payment">{formatDate(customer.lastPaymentAt)}</td>
+                      <td data-label="Bills">{customer.totalBills || 0}</td>
                       {shouldShowStatusColumn ? (
-                        <td>
+                        <td data-label="Status">
                           <span className={customer.isActive ? 'status-pill success' : 'status-pill muted'}>
                             {customer.isActive ? 'Active' : 'Inactive'}
                           </span>
                         </td>
                       ) : null}
-                      <td>
+                      <td data-label="Actions">
                         <div className="row-actions">
                           <button type="button" onClick={() => setSelectedCustomer(customer)}>
                             View
@@ -994,7 +1205,7 @@ function Customers() {
                             <button
                               className="danger-button"
                               type="button"
-                              onClick={() => handleDeactivate(customer)}
+                              onClick={() => setDeactivateCustomer(customer)}
                             >
                               Deactivate
                             </button>
@@ -1038,6 +1249,17 @@ function Customers() {
             products={products}
           />
         </div>
+      ) : null}
+
+      {deactivateCustomer ? (
+        <ConfirmDialog
+          actionLabel="Deactivate customer"
+          isBusy={isDeactivating}
+          message={`${deactivateCustomer.name} will be hidden from new billing and payment flows, but their old ledger stays saved.`}
+          onCancel={() => setDeactivateCustomer(null)}
+          onConfirm={() => handleDeactivate(deactivateCustomer)}
+          title="Deactivate customer?"
+        />
       ) : null}
     </section>
   );

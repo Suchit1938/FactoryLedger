@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { paymentApi } from '../services/api';
 import { useToast } from '../components/ToastProvider.jsx';
 
@@ -9,10 +10,18 @@ function money(value) {
   });
 }
 
+function whatsappDueLink(due) {
+  const phone = String(due.phone || '').replace(/\D/g, '');
+  const message = `Hello ${due.name}, your pending FactoryLedger due is Rs ${money(due.currentDue)}. Please clear it when possible.`;
+  const normalizedPhone = phone.length === 10 ? `91${phone}` : phone;
+  return `https://wa.me/${normalizedPhone}?text=${encodeURIComponent(message)}`;
+}
+
 function Dues() {
   const toast = useToast();
   const [dues, setDues] = useState([]);
   const [search, setSearch] = useState('');
+  const [minAge, setMinAge] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -22,7 +31,7 @@ function Dues() {
       setError('');
 
       try {
-        const response = await paymentApi.dues({ search });
+        const response = await paymentApi.dues({ search, minAge });
         setDues(response.dues);
       } catch (apiError) {
         const message = apiError.response?.data?.message || 'Unable to load dues';
@@ -34,7 +43,7 @@ function Dues() {
     }, 250);
 
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [minAge, search]);
 
   const totalDue = dues.reduce((sum, due) => sum + Number(due.currentDue || 0), 0);
   const oldestDue = dues.reduce((oldest, due) => Math.max(oldest, due.ageInDays || 0), 0);
@@ -63,7 +72,7 @@ function Dues() {
         </div>
       </section>
 
-      <section className="toolbar-panel">
+      <section className="toolbar-panel dues-filter-toolbar">
         <label>
           Search dues
           <input
@@ -72,6 +81,23 @@ function Dues() {
             value={search}
           />
         </label>
+        <label>
+          Age
+          <select onChange={(event) => setMinAge(event.target.value)} value={minAge}>
+            <option value="">All dues</option>
+            <option value="7">7+ days</option>
+            <option value="15">15+ days</option>
+            <option value="30">30+ days</option>
+            <option value="60">60+ days</option>
+            <option value="90">90+ days</option>
+          </select>
+        </label>
+        <button className="secondary-button" type="button" onClick={() => {
+          setSearch('');
+          setMinAge('');
+        }}>
+          Clear filters
+        </button>
       </section>
 
       {error ? <p className="form-error">{error}</p> : null}
@@ -101,25 +127,47 @@ function Dues() {
                   <th>Oldest bill</th>
                   <th>Age</th>
                   <th>Oldest due date</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {dues.map((due) => (
                   <tr key={due.customer}>
-                    <td>
+                    <td data-label="Customer">
                       <strong>{due.name}</strong>
                       <p className="table-subtext">{due.phone}</p>
                     </td>
-                    <td className="amount-due">{money(due.currentDue)}</td>
-                    <td>{due.unpaidBills}</td>
-                    <td>{money(due.openingDueRemaining)}</td>
-                    <td>{due.oldestBillNumber || 'Opening due'}</td>
-                    <td>
+                    <td data-label="Total due" className="amount-due">{money(due.currentDue)}</td>
+                    <td data-label="Unpaid bills">{due.unpaidBills}</td>
+                    <td data-label="Opening due">{money(due.openingDueRemaining)}</td>
+                    <td data-label="Oldest bill">{due.oldestBillNumber || 'Opening due'}</td>
+                    <td data-label="Age">
                       <span className={due.ageInDays >= 30 ? 'status-pill warning' : 'status-pill muted'}>
                         {due.ageInDays} days
                       </span>
                     </td>
-                    <td>{new Date(due.oldestDueDate).toLocaleDateString()}</td>
+                    <td data-label="Oldest due date">{new Date(due.oldestDueDate).toLocaleDateString()}</td>
+                    <td data-label="Actions">
+                      <div className="row-actions">
+                        <Link className="secondary-button compact-button" to="/payments">
+                          Pay
+                        </Link>
+                        <Link className="secondary-button compact-button" to="/customers">
+                          Ledger
+                        </Link>
+                        <a className="secondary-button compact-button" href={`tel:${due.phone}`}>
+                          Call
+                        </a>
+                        <a
+                          className="secondary-button compact-button"
+                          href={whatsappDueLink(due)}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          WhatsApp
+                        </a>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

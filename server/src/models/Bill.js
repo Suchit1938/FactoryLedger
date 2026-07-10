@@ -178,9 +178,18 @@ const billSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['paid', 'partial', 'unpaid'],
+      enum: ['paid', 'partial', 'unpaid', 'cancelled'],
       required: true,
       default: 'unpaid',
+    },
+    cancelledAt: {
+      type: Date,
+      default: null,
+    },
+    cancelReason: {
+      type: String,
+      trim: true,
+      default: '',
     },
     note: {
       type: String,

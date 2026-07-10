@@ -16,6 +16,26 @@ function roundMoney(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
+function dateRangeQuery(from, to) {
+  const range = {};
+
+  if (from) {
+    const fromDate = new Date(`${from}T00:00:00.000Z`);
+    if (!Number.isNaN(fromDate.getTime())) {
+      range.$gte = fromDate;
+    }
+  }
+
+  if (to) {
+    const toDate = new Date(`${to}T23:59:59.999Z`);
+    if (!Number.isNaN(toDate.getTime())) {
+      range.$lte = toDate;
+    }
+  }
+
+  return Object.keys(range).length ? range : null;
+}
+
 function parsePositiveAmount(value, fieldName) {
   return parseMoney(value, fieldName, { positive: true });
 }
@@ -48,10 +68,20 @@ async function listPayments(req, res, next) {
   try {
     const search = normalizeSearch(req.query.search);
     const customerId = optionalObjectId(req.query.customer, 'Customer id');
+    const method = String(req.query.method || '').trim().toLowerCase();
+    const createdAt = dateRangeQuery(req.query.from, req.query.to);
     const query = {};
 
     if (customerId) {
       query.customer = customerId;
+    }
+
+    if (PAYMENT_METHODS.includes(method)) {
+      query.method = method;
+    }
+
+    if (createdAt) {
+      query.createdAt = createdAt;
     }
 
     if (search) {
@@ -222,6 +252,7 @@ async function listDues(req, res, next) {
     }
 
     const now = Date.now();
+    const minAge = Math.max(0, Number(req.query.minAge || 0));
     const dues = customers.map((customer) => {
       const bills = billsByCustomer.get(customer._id.toString()) || [];
       const oldestBill = bills[0] || null;
@@ -240,7 +271,7 @@ async function listDues(req, res, next) {
         oldestDueDate,
         ageInDays,
       };
-    });
+    }).filter((due) => due.ageInDays >= minAge);
 
     res.json({ dues });
   } catch (error) {

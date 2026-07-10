@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { reportApi } from '../services/api';
+import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import { isValidDateRange } from '../utils/validation.js';
 
@@ -41,6 +42,30 @@ function downloadCsv(filename, rows) {
   URL.revokeObjectURL(url);
 }
 
+function validateReportDateFields(from, to) {
+  const errors = {};
+  const fromDate = new Date(from);
+  const toDate = new Date(to);
+
+  if (!from || Number.isNaN(fromDate.getTime())) {
+    errors.from = 'Select a valid from date';
+  }
+
+  if (!to || Number.isNaN(toDate.getTime())) {
+    errors.to = 'Select a valid to date';
+  }
+
+  if (!errors.from && !errors.to && fromDate > toDate) {
+    errors.to = 'To date must be after from date';
+  }
+
+  if (!errors.from && !errors.to && toDate.getTime() - fromDate.getTime() > 366 * 86400000) {
+    errors.to = 'Date range cannot be longer than 366 days';
+  }
+
+  return errors;
+}
+
 function summaryItems(reportType, totals = {}) {
   if (reportType === 'sales') {
     return [
@@ -79,11 +104,13 @@ function Reports() {
   const [reportType, setReportType] = useState('sales');
   const [from, setFrom] = useState(dateValue(today));
   const [to, setTo] = useState(dateValue(today));
+  const [touched, setTouched] = useState({});
   const [report, setReport] = useState({ totals: {}, rows: [] });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
   const usesDateRange = ['sales', 'stockMovements', 'productSales'].includes(reportType);
+  const dateFieldErrors = validateReportDateFields(from, to);
 
   useEffect(() => {
     async function loadReport() {
@@ -160,11 +187,33 @@ function Reports() {
         <section className="toolbar-panel report-toolbar">
           <label>
             From
-            <input onChange={(event) => setFrom(event.target.value)} required type="date" value={from} />
+            <input
+              onBlur={() => setTouched((current) => ({ ...current, from: true }))}
+              onChange={(event) => {
+                setTouched((current) => ({ ...current, from: true }));
+                setFrom(event.target.value);
+              }}
+              required
+              type="date"
+              value={from}
+              {...fieldProps(touchedError(dateFieldErrors, touched, 'from'), 'report-from-date-error')}
+            />
+            <FieldError id="report-from-date-error" message={touchedError(dateFieldErrors, touched, 'from')} />
           </label>
           <label>
             To
-            <input onChange={(event) => setTo(event.target.value)} required type="date" value={to} />
+            <input
+              onBlur={() => setTouched((current) => ({ ...current, to: true }))}
+              onChange={(event) => {
+                setTouched((current) => ({ ...current, to: true }));
+                setTo(event.target.value);
+              }}
+              required
+              type="date"
+              value={to}
+              {...fieldProps(touchedError(dateFieldErrors, touched, 'to'), 'report-to-date-error')}
+            />
+            <FieldError id="report-to-date-error" message={touchedError(dateFieldErrors, touched, 'to')} />
           </label>
         </section>
       ) : null}

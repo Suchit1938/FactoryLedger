@@ -1,6 +1,7 @@
 const express = require('express');
 const requireAuth = require('../middleware/authMiddleware');
 const {
+  adjustProductStock,
   bulkStockInProducts,
   createProduct,
   deactivateProduct,
@@ -19,6 +20,7 @@ router.post('/', createProduct);
 router.post('/bulk-stock-in', bulkStockInProducts);
 router.get('/:id', getProduct);
 router.put('/:id', updateProduct);
+router.patch('/:id/stock-adjust', adjustProductStock);
 router.patch('/:id/stock-in', stockInProduct);
 router.patch('/:id/deactivate', deactivateProduct);
 

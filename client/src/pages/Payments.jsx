@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { billApi, customerApi, paymentApi } from '../services/api';
+import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import { isPositiveMoney } from '../utils/validation.js';
 
@@ -18,17 +19,94 @@ function money(value) {
   });
 }
 
+function PaymentReceipt({ payment, remainingDue }) {
+  if (!payment) {
+    return null;
+  }
+
+  return (
+    <section className="bill-slip payment-receipt" aria-label="Printable payment receipt">
+      <div className="bill-slip-header">
+        <div>
+          <strong>FactoryLedger</strong>
+          <span>Payment Receipt</span>
+        </div>
+        <div>
+          <strong>{money(payment.amount)}</strong>
+          <span>{new Date(payment.createdAt).toLocaleString()}</span>
+        </div>
+      </div>
+
+      <div className="bill-party">
+        <span>Customer</span>
+        <strong>{payment.customerNameSnapshot}</strong>
+        <p>{payment.customerPhoneSnapshot}</p>
+      </div>
+
+      <div className="bill-totals">
+        <span>Amount received</span>
+        <strong>{money(payment.amount)}</strong>
+        <span>Method</span>
+        <strong className="text-capitalize">{payment.method}</strong>
+        <span>Remaining due</span>
+        <strong>{money(remainingDue)}</strong>
+      </div>
+
+      <div className="bill-party">
+        <span>Applied to</span>
+        <p>
+          {payment.allocations?.length
+            ? payment.allocations.map((allocation) => `${allocation.billNumberSnapshot}: ${money(allocation.amount)}`).join(', ')
+            : 'Opening due'}
+        </p>
+      </div>
+
+      {payment.note ? <p className="bill-footer-note">{payment.note}</p> : null}
+    </section>
+  );
+}
+
+function validatePaymentFields(form, selectedCustomer, maxPayable) {
+  const errors = {};
+  const amount = Number(form.amount || 0);
+
+  if (!selectedCustomer) {
+    errors.customer = 'Select a customer before saving payment';
+  }
+
+  if (!form.amount) {
+    errors.amount = 'Payment amount is required';
+  } else if (!isPositiveMoney(form.amount) || amount > maxPayable) {
+    errors.amount = `Amount must be between 1 and ${money(maxPayable)} with at most 2 decimal places`;
+  }
+
+  if (!form.method) {
+    errors.method = 'Select payment method';
+  }
+
+  if (form.note.length > 500) {
+    errors.note = 'Payment note must be 500 characters or less';
+  }
+
+  return errors;
+}
+
 function Payments() {
   const toast = useToast();
   const [customers, setCustomers] = useState([]);
   const [dueBills, setDueBills] = useState([]);
   const [payments, setPayments] = useState([]);
   const [search, setSearch] = useState('');
+  const [methodFilter, setMethodFilter] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [form, setForm] = useState(emptyForm);
+  const [touched, setTouched] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [receipt, setReceipt] = useState(null);
 
   const selectedCustomer = useMemo(
     () => customers.find((customer) => customer.id === form.customer),
@@ -39,6 +117,11 @@ function Payments() {
     () => dueBills.find((bill) => bill.id === form.bill),
     [dueBills, form.bill]
   );
+  const maxPayable = selectedBill ? selectedBill.dueAmount : selectedCustomer?.currentDue || 0;
+  const fieldErrors = useMemo(
+    () => validatePaymentFields(form, selectedCustomer, maxPayable),
+    [form, maxPayable, selectedCustomer]
+  );
 
   async function loadPageData() {
     setIsLoading(true);
@@ -46,8 +129,8 @@ function Payments() {
 
     try {
       const [customerResponse, paymentResponse] = await Promise.all([
-        customerApi.list({ status: 'all' }),
-        paymentApi.list({ search }),
+        customerApi.list({ status: 'active' }),
+        paymentApi.list({ search, method: methodFilter, from, to }),
       ]);
       setCustomers(customerResponse.customers);
       setPayments(paymentResponse.payments);
@@ -63,7 +146,7 @@ function Payments() {
   useEffect(() => {
     const timer = window.setTimeout(loadPageData, 250);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [from, methodFilter, search, to]);
 
   useEffect(() => {
     async function loadCustomerBills() {
@@ -88,17 +171,30 @@ function Payments() {
   }, [form.customer]);
 
   function updateField(event) {
+    const { name, value } = event.target;
+    setTouched((current) => ({ ...current, [name]: true }));
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: value,
     }));
     setSuccess('');
+    setReceipt(null);
+    setError('');
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
+    setTouched({ customer: true, amount: true, method: true, note: true });
     setError('');
     setSuccess('');
+    const validationError = fieldErrors.customer || fieldErrors.amount || fieldErrors.method || fieldErrors.note;
+
+    if (validationError) {
+      setError(validationError);
+      toast.warning(validationError);
+      return;
+    }
+
     setIsSaving(true);
 
     try {
@@ -127,7 +223,7 @@ function Payments() {
         return;
       }
 
-      await paymentApi.create({
+      const response = await paymentApi.create({
         ...form,
         bill: form.bill || undefined,
         amount,
@@ -135,7 +231,12 @@ function Payments() {
 
       setSuccess('Payment saved and dues updated.');
       toast.success('Payment saved and dues updated.');
+      setReceipt({
+        payment: response.payment,
+        remainingDue: Math.max(0, Number(selectedCustomer.currentDue || 0) - amount),
+      });
       setForm(emptyForm);
+      setTouched({});
       setDueBills([]);
       await loadPageData();
     } catch (apiError) {
@@ -146,8 +247,6 @@ function Payments() {
       setIsSaving(false);
     }
   }
-
-  const maxPayable = selectedBill ? selectedBill.dueAmount : selectedCustomer?.currentDue || 0;
 
   return (
     <section className="page">
@@ -171,7 +270,14 @@ function Payments() {
           <form className="customer-form" onSubmit={handleSubmit}>
             <label className="field-wide">
               Customer
-              <select name="customer" onChange={updateField} required value={form.customer}>
+              <select
+                name="customer"
+                onBlur={() => setTouched((current) => ({ ...current, customer: true }))}
+                onChange={updateField}
+                required
+                value={form.customer}
+                {...fieldProps(touchedError(fieldErrors, touched, 'customer'), 'payment-customer-error')}
+              >
                 <option value="">Select the customer</option>
                 {customers.map((customer) => (
                   <option key={customer.id} value={customer.id}>
@@ -179,6 +285,7 @@ function Payments() {
                   </option>
                 ))}
               </select>
+              <FieldError id="payment-customer-error" message={touchedError(fieldErrors, touched, 'customer')} />
             </label>
 
             <label className="field-wide">
@@ -199,28 +306,48 @@ function Payments() {
                 max={maxPayable || undefined}
                 min="0.01"
                 name="amount"
+                onBlur={() => setTouched((current) => ({ ...current, amount: true }))}
                 onChange={updateField}
                 required
                 step="0.01"
                 type="number"
                 value={form.amount}
+                {...fieldProps(touchedError(fieldErrors, touched, 'amount'), 'payment-amount-error')}
               />
+              <FieldError id="payment-amount-error" message={touchedError(fieldErrors, touched, 'amount')} />
             </label>
 
             <label>
               Method
-              <select name="method" onChange={updateField} required value={form.method}>
+              <select
+                name="method"
+                onBlur={() => setTouched((current) => ({ ...current, method: true }))}
+                onChange={updateField}
+                required
+                value={form.method}
+                {...fieldProps(touchedError(fieldErrors, touched, 'method'), 'payment-method-error')}
+              >
                 <option value="cash">Cash</option>
                 <option value="upi">UPI</option>
                 <option value="bank">Bank</option>
                 <option value="cheque">Cheque</option>
                 <option value="other">Other</option>
               </select>
+              <FieldError id="payment-method-error" message={touchedError(fieldErrors, touched, 'method')} />
             </label>
 
             <label className="field-wide">
               Note
-              <textarea maxLength="500" name="note" onChange={updateField} rows="3" value={form.note} />
+              <textarea
+                maxLength="500"
+                name="note"
+                onBlur={() => setTouched((current) => ({ ...current, note: true }))}
+                onChange={updateField}
+                rows="3"
+                value={form.note}
+                {...fieldProps(touchedError(fieldErrors, touched, 'note'), 'payment-note-error')}
+              />
+              <FieldError id="payment-note-error" message={touchedError(fieldErrors, touched, 'note')} />
             </label>
 
             <div className="payment-due-box field-wide">
@@ -237,7 +364,9 @@ function Payments() {
             <div className="form-actions field-wide">
               <button className="secondary-button" type="button" onClick={() => {
                 setForm(emptyForm);
+                setTouched({});
                 setSuccess('');
+                setReceipt(null);
                 toast.info('Payment form cleared.');
               }}>
                 Clear
@@ -249,20 +378,64 @@ function Payments() {
           </form>
         </section>
 
+        {receipt ? (
+          <section className="workspace-panel payment-receipt-panel">
+            <div className="table-header-row">
+              <h2>Saved receipt</h2>
+              <button type="button" onClick={() => {
+                toast.info('Opening print dialog for this receipt.');
+                window.print();
+              }}>
+                Print / Save PDF
+              </button>
+            </div>
+            <PaymentReceipt payment={receipt.payment} remainingDue={receipt.remainingDue} />
+          </section>
+        ) : null}
+
         <section className="workspace-panel">
           <div className="table-header-row">
             <h2>Recent payments</h2>
             <span>{payments.length} shown</span>
           </div>
 
-          <label className="compact-search">
-            Search payments
-            <input
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search recent payments"
-              value={search}
-            />
-          </label>
+          <section className="inline-filter-grid">
+            <label>
+              Search payments
+              <input
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search recent payments"
+                value={search}
+              />
+            </label>
+            <label>
+              Method
+              <select onChange={(event) => setMethodFilter(event.target.value)} value={methodFilter}>
+                <option value="">All methods</option>
+                <option value="cash">Cash</option>
+                <option value="upi">UPI</option>
+                <option value="bank">Bank</option>
+                <option value="cheque">Cheque</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>
+              From
+              <input onChange={(event) => setFrom(event.target.value)} type="date" value={from} />
+            </label>
+            <label>
+              To
+              <input onChange={(event) => setTo(event.target.value)} type="date" value={to} />
+            </label>
+            <button className="secondary-button" type="button" onClick={() => {
+              setSearch('');
+              setMethodFilter('');
+              setFrom('');
+              setTo('');
+            }}>
+              Clear
+            </button>
+          </section>
 
           {isLoading ? (
             <p className="empty-copy">Loading payments...</p>
@@ -286,20 +459,20 @@ function Payments() {
                 <tbody>
                   {payments.map((payment) => (
                     <tr key={payment.id}>
-                      <td>
-                        <strong>{payment.customerNameSnapshot}</strong>
-                        <p className="table-subtext">{payment.customerPhoneSnapshot}</p>
-                      </td>
-                      <td>{money(payment.amount)}</td>
-                      <td className="text-capitalize">{payment.method}</td>
-                      <td>
-                        {payment.allocations.length > 0
-                          ? payment.allocations
-                              .map((allocation) => `${allocation.billNumberSnapshot}: ${money(allocation.amount)}`)
-                              .join(', ')
-                          : 'Opening due'}
-                      </td>
-                      <td>{new Date(payment.createdAt).toLocaleDateString()}</td>
+                    <td data-label="Customer">
+                      <strong>{payment.customerNameSnapshot}</strong>
+                      <p className="table-subtext">{payment.customerPhoneSnapshot}</p>
+                    </td>
+                    <td data-label="Amount">{money(payment.amount)}</td>
+                    <td data-label="Method" className="text-capitalize">{payment.method}</td>
+                    <td data-label="Applied">
+                      {payment.allocations.length > 0
+                        ? payment.allocations
+                            .map((allocation) => `${allocation.billNumberSnapshot}: ${money(allocation.amount)}`)
+                            .join(', ')
+                        : 'Opening due'}
+                    </td>
+                    <td data-label="Date">{new Date(payment.createdAt).toLocaleDateString()}</td>
                     </tr>
                   ))}
                 </tbody>

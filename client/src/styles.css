@@ -282,6 +282,21 @@ button:disabled {
   padding: 10px 12px;
 }
 
+.field-error {
+  color: var(--danger);
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+input.input-invalid,
+select.input-invalid,
+textarea.input-invalid {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 0 3px rgba(199, 53, 53, 0.12);
+}
+
 .form-success {
   background: #eafbf4;
   border: 1px solid #b8efd8;
@@ -678,6 +693,14 @@ button:disabled {
   grid-template-columns: minmax(220px, 1fr) 180px 160px;
 }
 
+.toolbar-panel.bill-filter-toolbar {
+  grid-template-columns: minmax(220px, 1fr) 160px 160px 160px auto;
+}
+
+.toolbar-panel.dues-filter-toolbar {
+  grid-template-columns: minmax(220px, 1fr) 160px auto;
+}
+
 .toolbar-panel label,
 .customer-form label {
   color: var(--text);
@@ -703,7 +726,7 @@ button:disabled {
   font-size: 14px;
   font-weight: 900;
   position: absolute;
-  right: 0;
+  left: -11px;
   top: 0;
 }
 
@@ -995,9 +1018,14 @@ tbody tr:hover {
   gap: 6px;
 }
 
-.row-actions button {
+.row-actions button,
+.row-actions a {
+  align-items: center;
+  display: inline-flex;
+  justify-content: center;
   min-height: 32px;
   padding: 0 9px;
+  text-decoration: none;
   white-space: nowrap;
 }
 
@@ -1120,7 +1148,7 @@ tbody tr:hover {
 .quick-actions {
   display: grid;
   gap: 8px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
 }
 
 .quick-actions a,
@@ -1278,6 +1306,33 @@ tbody tr:hover {
   gap: 18px;
 }
 
+.payment-receipt-panel {
+  grid-column: 1 / -1;
+}
+
+.payment-receipt {
+  box-shadow: none;
+}
+
+.cancel-reason-field {
+  color: var(--text);
+  display: grid;
+  font-size: 13px;
+  font-weight: 900;
+  gap: 8px;
+}
+
+.cancel-reason-field textarea {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  min-height: 76px;
+  padding: 10px 12px;
+  resize: vertical;
+  width: 100%;
+}
+
 .payment-due-box {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1322,6 +1377,62 @@ tbody tr:hover {
 .compact-search input:focus {
   border-color: var(--primary);
   outline: 3px solid var(--ring);
+}
+
+.inline-filter-grid {
+  align-items: end;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(180px, 1fr) 140px 140px 140px auto;
+  margin-bottom: 14px;
+}
+
+.inline-filter-grid label {
+  color: var(--muted);
+  display: grid;
+  font-size: 12px;
+  font-weight: 900;
+  gap: 8px;
+  text-transform: uppercase;
+}
+
+.inline-filter-grid input,
+.inline-filter-grid select {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  min-height: 42px;
+  padding: 0 12px;
+  width: 100%;
+}
+
+.inline-filter-grid input:focus,
+.inline-filter-grid select:focus {
+  border-color: var(--primary);
+  outline: 3px solid var(--ring);
+}
+
+.confirm-dialog {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 20px;
+  max-width: 460px;
+  padding: 22px;
+  width: min(460px, 100%);
+}
+
+.confirm-dialog h2 {
+  margin: 0 0 8px;
+}
+
+.confirm-dialog p {
+  color: var(--muted);
+  line-height: 1.55;
+  margin: 0;
 }
 
 .text-capitalize {
@@ -2079,6 +2190,7 @@ tbody tr:hover {
   .settings-layout {
     grid-template-columns: 1fr;
   }
+
 }
 
 @media (max-width: 640px) {
@@ -2128,6 +2240,9 @@ tbody tr:hover {
   .dashboard-chart-grid,
   .toolbar-panel,
   .toolbar-panel.inventory-toolbar,
+  .toolbar-panel.bill-filter-toolbar,
+  .toolbar-panel.dues-filter-toolbar,
+  .inline-filter-grid,
   .report-toolbar,
   .report-summary,
   .customer-form,
@@ -2185,6 +2300,71 @@ tbody tr:hover {
     right: 16px;
     top: 16px;
     width: auto;
+  }
+
+  .table-shell {
+    border: 0;
+    overflow: visible;
+  }
+
+  .table-shell table,
+  .table-shell thead,
+  .table-shell tbody,
+  .table-shell tr,
+  .table-shell th,
+  .table-shell td {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .table-shell thead {
+    display: none;
+  }
+
+  .table-shell tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .table-shell tr {
+    background: var(--panel) !important;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-soft);
+    overflow: hidden;
+  }
+
+  .table-shell td {
+    align-items: start;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    padding: 10px 12px;
+    text-align: right;
+  }
+
+  .table-shell td:first-child {
+    border-top: 0;
+  }
+
+  .table-shell td::before {
+    color: var(--muted);
+    content: attr(data-label);
+    flex: 0 0 42%;
+    font-size: 11px;
+    font-weight: 900;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  .table-shell td:not([data-label])::before {
+    content: "";
+  }
+
+  .row-actions {
+    justify-content: flex-end;
   }
 }
 

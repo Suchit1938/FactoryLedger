@@ -64,6 +64,10 @@ export const productApi = {
     const response = await api.patch(`/products/${id}/stock-in`, payload);
     return response.data;
   },
+  async stockAdjust(id, payload) {
+    const response = await api.patch(`/products/${id}/stock-adjust`, payload);
+    return response.data;
+  },
   async bulkStockIn(payload) {
     const response = await api.post('/products/bulk-stock-in', payload);
     return response.data;
@@ -85,6 +89,10 @@ export const billApi = {
   },
   async create(payload) {
     const response = await api.post('/bills', payload);
+    return response.data;
+  },
+  async cancel(id, payload) {
+    const response = await api.patch(`/bills/${id}/cancel`, payload);
     return response.data;
   },
 };
