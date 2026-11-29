@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BookOpen, MessageCircle, Phone, RotateCcw, Wallet } from 'lucide-react';
 import { paymentApi } from '../services/api';
 import { useToast } from '../components/ToastProvider.jsx';
 
@@ -92,11 +93,12 @@ function Dues() {
             <option value="90">90+ days</option>
           </select>
         </label>
-        <button className="secondary-button" type="button" onClick={() => {
+        <button className="secondary-button btn-with-icon" type="button" onClick={() => {
           setSearch('');
           setMinAge('');
         }}>
-          Clear filters
+          <RotateCcw size={15} aria-hidden="true" />
+          Clear
         </button>
       </section>
 
@@ -149,22 +151,39 @@ function Dues() {
                     <td data-label="Oldest due date">{new Date(due.oldestDueDate).toLocaleDateString()}</td>
                     <td data-label="Actions">
                       <div className="row-actions">
-                        <Link className="secondary-button compact-button" to="/payments">
-                          Pay
+                        <Link
+                          className="action-icon-btn secondary-button"
+                          to="/payments"
+                          aria-label="Record payment"
+                          title="Record payment"
+                        >
+                          <Wallet size={15} aria-hidden="true" />
                         </Link>
-                        <Link className="secondary-button compact-button" to="/customers">
-                          Ledger
+                        <Link
+                          className="action-icon-btn secondary-button"
+                          to="/customers"
+                          aria-label="Customer ledger"
+                          title="View customer ledger"
+                        >
+                          <BookOpen size={15} aria-hidden="true" />
                         </Link>
-                        <a className="secondary-button compact-button" href={`tel:${due.phone}`}>
-                          Call
+                        <a
+                          className="action-icon-btn secondary-button"
+                          href={`tel:${due.phone}`}
+                          aria-label={`Call ${due.name}`}
+                          title="Call customer"
+                        >
+                          <Phone size={15} aria-hidden="true" />
                         </a>
                         <a
-                          className="secondary-button compact-button"
+                          className="action-icon-btn secondary-button"
                           href={whatsappDueLink(due)}
                           rel="noreferrer"
                           target="_blank"
+                          aria-label={`WhatsApp ${due.name}`}
+                          title="Send WhatsApp reminder"
                         >
-                          WhatsApp
+                          <MessageCircle size={15} aria-hidden="true" />
                         </a>
                       </div>
                     </td>

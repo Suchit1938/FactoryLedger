@@ -1,6 +1,5 @@
 const Settings = require('../models/Settings');
 const {
-  normalizeGstin,
   normalizePhone,
   normalizeText,
   normalizeUrl,
@@ -17,7 +16,6 @@ function serializeSettings(settings) {
     companyName: settings.companyName,
     address: settings.address,
     phone: settings.phone,
-    gstNumber: settings.gstNumber,
     logoUrl: settings.logoUrl,
     footerNote: settings.footerNote,
     defaultTax: settings.defaultTax,
@@ -53,7 +51,6 @@ async function updateSettings(req, res, next) {
     settings.companyName = normalizeText(req.body.companyName, 100, 'Company name') || 'FactoryLedger';
     settings.address = normalizeText(req.body.address, 700, 'Address');
     settings.phone = normalizePhone(req.body.phone);
-    settings.gstNumber = normalizeGstin(req.body.gstNumber);
     settings.logoUrl = normalizeUrl(req.body.logoUrl, 'Logo URL');
     settings.footerNote = normalizeText(req.body.footerNote, 300, 'Footer note');
     settings.defaultTax = parseNonNegativeNumber(req.body.defaultTax, 'Default tax');

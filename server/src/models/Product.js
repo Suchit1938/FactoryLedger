@@ -1,14 +1,7 @@
 const mongoose = require('mongoose');
+const { formatProductDisplayName } = require('../utils/productDisplay');
 
 const rateModes = ['packet', 'piece'];
-
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
 
 const productSchema = new mongoose.Schema(
   {
@@ -16,22 +9,22 @@ const productSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      default: 'Paper Tea Cup',
     },
     category: {
       type: String,
       required: true,
       trim: true,
+      lowercase: true,
     },
     variety: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     packagingSize: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     unitLabel: {
       type: String,
@@ -40,7 +33,6 @@ const productSchema = new mongoose.Schema(
     },
     packetCountPerCarton: {
       type: Number,
-      required: true,
       default: 1,
       min: 1,
     },
@@ -48,7 +40,7 @@ const productSchema = new mongoose.Schema(
       type: String,
       enum: rateModes,
       required: true,
-      default: 'packet',
+      default: 'piece',
     },
     rate: {
       type: Number,
@@ -86,13 +78,12 @@ const productSchema = new mongoose.Schema(
 );
 
 productSchema.index(
-  { category: 1, variety: 1, packagingSize: 1, packetCountPerCarton: 1 },
+  { name: 1, category: 1, variety: 1 },
   { unique: true, partialFilterExpression: { isActive: true } }
 );
 
 productSchema.virtual('displayName').get(function displayName() {
-  const categoryLabel = toTitleCase(this.category);
-  return `${this.name} ${categoryLabel} ${this.variety}ml - ${this.packagingSize} cups/packet - ${this.packetCountPerCarton} packets/carton`;
+  return formatProductDisplayName(this);
 });
 
 productSchema.set('toJSON', { virtuals: true });

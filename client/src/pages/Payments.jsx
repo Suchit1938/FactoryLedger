@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Printer, RotateCcw, Save } from 'lucide-react';
 import { billApi, customerApi, paymentApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
@@ -362,16 +363,18 @@ function Payments() {
             </div>
 
             <div className="form-actions field-wide">
-              <button className="secondary-button" type="button" onClick={() => {
+              <button className="secondary-button btn-with-icon" type="button" onClick={() => {
                 setForm(emptyForm);
                 setTouched({});
                 setSuccess('');
                 setReceipt(null);
                 toast.info('Payment form cleared.');
               }}>
+                <RotateCcw size={15} aria-hidden="true" />
                 Clear
               </button>
-              <button disabled={isSaving || !selectedCustomer || selectedCustomer.currentDue <= 0} type="submit">
+              <button className="btn-with-icon" disabled={isSaving || !selectedCustomer || selectedCustomer.currentDue <= 0} type="submit">
+                <Save size={16} aria-hidden="true" />
                 {isSaving ? 'Saving...' : 'Save payment'}
               </button>
             </div>
@@ -382,10 +385,11 @@ function Payments() {
           <section className="workspace-panel payment-receipt-panel">
             <div className="table-header-row">
               <h2>Saved receipt</h2>
-              <button type="button" onClick={() => {
+              <button className="btn-with-icon" type="button" onClick={() => {
                 toast.info('Opening print dialog for this receipt.');
                 window.print();
               }}>
+                <Printer size={16} aria-hidden="true" />
                 Print / Save PDF
               </button>
             </div>
@@ -427,12 +431,13 @@ function Payments() {
               To
               <input onChange={(event) => setTo(event.target.value)} type="date" value={to} />
             </label>
-            <button className="secondary-button" type="button" onClick={() => {
+            <button className="secondary-button btn-with-icon" type="button" onClick={() => {
               setSearch('');
               setMethodFilter('');
               setFrom('');
               setTo('');
             }}>
+              <RotateCcw size={15} aria-hidden="true" />
               Clear
             </button>
           </section>

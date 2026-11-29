@@ -3,6 +3,7 @@ const Customer = require('../models/Customer');
 const Payment = require('../models/Payment');
 const { Product } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
+const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const { badRequest } = require('../utils/validation');
 
 function roundMoney(value) {
@@ -35,14 +36,6 @@ function shortDateLabel(date) {
   return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
 }
 
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
-
 function parseDateRange(query) {
   const now = new Date();
   const from = query.from ? startOfDay(query.from) : startOfDay(now);
@@ -62,12 +55,7 @@ function parseDateRange(query) {
 }
 
 function productDisplayName(product) {
-  if (!product) {
-    return '';
-  }
-
-  const categoryLabel = toTitleCase(product.category);
-  return `${product.name} ${categoryLabel} ${product.variety} - ${product.packagingSize} ${product.unitLabel}`;
+  return formatProductDisplayName(product);
 }
 
 function serializeBill(bill) {

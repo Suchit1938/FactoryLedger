@@ -13,4 +13,9 @@ export default {
       template: 'treemap',
     }),
   ],
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: './src/test/setupTests.js',
+  },
 };

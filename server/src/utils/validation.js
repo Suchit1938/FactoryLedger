@@ -57,16 +57,6 @@ function normalizePhone(value, { required = false } = {}) {
   return phone;
 }
 
-function normalizeGstin(value) {
-  const gstin = String(value || '').trim().toUpperCase();
-
-  if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) {
-    throw badRequest('GST number must be a valid GSTIN');
-  }
-
-  return gstin;
-}
-
 function normalizeUrl(value, fieldName) {
   const url = normalizeText(value, 500, fieldName);
 
@@ -112,7 +102,6 @@ function parsePositiveInteger(value, fieldName) {
 
 module.exports = {
   badRequest,
-  normalizeGstin,
   normalizePhone,
   normalizeSearch,
   normalizeText,

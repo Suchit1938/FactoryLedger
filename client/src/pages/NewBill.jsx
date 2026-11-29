@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { PackagePlus, Plus, Printer, Save, Trash2, UserPlus } from 'lucide-react';
 import { billApi, customerApi, productApi } from '../services/api';
 import Alert from '../components/Alert';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
@@ -11,24 +12,15 @@ import {
   isValidIndianPhone,
   normalizePhone,
 } from '../utils/validation.js';
-
-
-const emptyProductForm = {
-  name: 'Paper Tea Cup',
-  category: 'non-spectra',
-  variety: '55',
-  packagingSize: '24',
-  unitLabel: 'pack',
-  packetCountPerCarton: '224',
-  rateMode: 'piece',
-  rate: '0',
-  currentStock: '0',
-  lowStockThreshold: '0',
-  notes: '',
-};
-
-const productCategoryOptions = ['non-spectra', 'spectra'];
-const cupSizeMlOptions = ['55', '85', '110'];
+import {
+  emptyProductForm,
+  formatProductDisplayName,
+  formatVarietyLabel,
+  nextProductFormForCategory,
+  productCategoryOptions,
+  toTitleCase,
+  validateProductFields,
+} from '../utils/productHelpers.js';
 
 const emptyCustomerForm = {
   name: '',
@@ -41,6 +33,8 @@ const emptyCustomerForm = {
 const emptyBillLineDraft = {
   product: '',
   quantity: '',
+  packagingSize: '',
+  packetCountPerCarton: '1',
   rate: '',
   rateMode: 'piece',
 };
@@ -52,147 +46,12 @@ function money(value) {
   });
 }
 
-function formatRate(value) {
-  return Number(value || 0).toLocaleString('en-IN', {
-    maximumFractionDigits: 4,
-    minimumFractionDigits: 4,
-  });
-}
-
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
-
 function productDropdownLabel(product) {
-  return `${toTitleCase(product.category)} ${product.variety}ml paper cup`;
+  return formatProductDisplayName(product);
 }
 
 function rateLabel(rateMode) {
-  return rateMode === 'piece' ? 'cup' : 'packet';
-}
-
-function normalizeProductPart(value) {
-  return String(value || '').trim().toLowerCase();
-}
-
-function productIdentityKey(product) {
-  return [
-    normalizeProductPart(product.category),
-    normalizeProductPart(product.variety),
-    normalizeProductPart(product.packagingSize),
-    String(Number(product.packetCountPerCarton || 0)),
-  ].join('|');
-}
-
-function validateProductForm(form, existingProducts = []) {
-  if (!form.name.trim()) {
-    return 'Product name is required';
-  }
-
-  if (!form.category.trim()) {
-    return 'Category is required';
-  }
-
-  if (!form.variety.trim()) {
-    return 'Cup size ml is required';
-  }
-
-  if (!/^\d{1,4}$/.test(form.variety.trim())) {
-    return 'Cup size ml must be a whole number';
-  }
-
-  if (!form.packagingSize.trim()) {
-    return 'Cups per packet is required';
-  }
-
-  if (!Number.isInteger(Number(form.packagingSize)) || Number(form.packagingSize) < 1) {
-    return 'Cups per packet must be a whole number greater than zero';
-  }
-
-  if (!Number.isInteger(Number(form.packetCountPerCarton)) || Number(form.packetCountPerCarton) < 1) {
-    return 'Packets per carton must be a whole number greater than zero';
-  }
-
-  if (!isPositiveMoney(form.rate, 4)) {
-    return 'Base rate must be greater than zero and use at most 4 decimal places';
-  }
-
-  if (!Number.isFinite(Number(form.currentStock)) || Number(form.currentStock) < 0) {
-    return 'Opening stock cannot be negative';
-  }
-
-  if (!Number.isFinite(Number(form.lowStockThreshold)) || Number(form.lowStockThreshold) < 0) {
-    return 'Low-stock threshold cannot be negative';
-  }
-
-  if (form.name.length > 80 || form.notes.length > 500) {
-    return 'Product name must be 80 characters or less and notes must be 500 characters or less';
-  }
-
-  const duplicate = existingProducts.find((product) => productIdentityKey(product) === productIdentityKey(form));
-
-  if (duplicate) {
-    return 'This product is already added with the same category, cup size, cups per packet, and packets per carton';
-  }
-
-  return '';
-}
-
-function validateQuickProductFields(form, existingProducts = []) {
-  const errors = {};
-
-  if (!form.name.trim()) {
-    errors.name = 'Product name is required';
-  } else if (form.name.length > 80) {
-    errors.name = 'Product name must be 80 characters or less';
-  }
-
-  if (!form.category.trim()) {
-    errors.category = 'Category is required';
-  }
-
-  if (!form.variety.trim()) {
-    errors.variety = 'Cup size ml is required';
-  } else if (!/^\d{1,4}$/.test(form.variety.trim())) {
-    errors.variety = 'Cup size ml must be a whole number';
-  }
-
-  if (!form.packagingSize.trim()) {
-    errors.packagingSize = 'Cups per packet is required';
-  } else if (!Number.isInteger(Number(form.packagingSize)) || Number(form.packagingSize) < 1) {
-    errors.packagingSize = 'Cups per packet must be a whole number greater than zero';
-  }
-
-  if (!Number.isInteger(Number(form.packetCountPerCarton)) || Number(form.packetCountPerCarton) < 1) {
-    errors.packetCountPerCarton = 'Packets per carton must be a whole number greater than zero';
-  }
-
-  if (!isPositiveMoney(form.rate, 4)) {
-    errors.rate = 'Base rate must be greater than zero and use at most 4 decimal places';
-  }
-
-  if (!Number.isFinite(Number(form.currentStock)) || Number(form.currentStock) < 0) {
-    errors.currentStock = 'Opening stock cannot be negative';
-  }
-
-  if (!Number.isFinite(Number(form.lowStockThreshold)) || Number(form.lowStockThreshold) < 0) {
-    errors.lowStockThreshold = 'Low-stock threshold cannot be negative';
-  }
-
-  if (form.notes.length > 500) {
-    errors.notes = 'Notes must be 500 characters or less';
-  }
-
-  const duplicate = existingProducts.find((product) => productIdentityKey(product) === productIdentityKey(form));
-  if (duplicate) {
-    errors.productIdentity = 'This product is already added with the same category, cup size, cups per packet, and packets per carton';
-  }
-
-  return errors;
+  return rateMode === 'piece' ? 'piece' : 'packet';
 }
 
 function validateQuickCustomerFields(form) {
@@ -225,41 +84,26 @@ function validateQuickCustomerFields(form) {
   return errors;
 }
 
-function ProductCartonPricePreview({ form }) {
-  const packagingSize = Number(form.packagingSize || 0);
-  const rate = Number(form.rate || 0);
-  const packetsPerCarton = Number(form.packetCountPerCarton || 0);
-  const packetRate = form.rateMode === 'piece' ? packagingSize * rate : rate;
-  const cartonValue = packetRate * packetsPerCarton;
-  const formula = form.rateMode === 'piece'
-    ? `${packetsPerCarton || 'packets/carton'} * ${formatRate(rate)} * ${packagingSize || 'cups/packet'}`
-    : `${packetsPerCarton || 'packets/carton'} * ${formatRate(rate)}`;
-
-  return (
-    <div className="field-wide product-form-preview">
-      <span>Base Carton Price</span>
-      <strong>{money(cartonValue)}</strong>
-      <small>{formula}</small>
-      <small>Customer pricing can override this base rate during billing.</small>
-    </div>
-  );
-}
-
 function QuickProductForm({ onCancel, onSaved, products }) {
   const toast = useToast();
   const [form, setForm] = useState(emptyProductForm);
   const [touched, setTouched] = useState({});
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const fieldErrors = useMemo(() => validateQuickProductFields(form, products), [form, products]);
+  const isPlastics = form.category === 'plastics';
+  const fieldErrors = useMemo(() => validateProductFields(form, products), [form, products]);
 
   function updateField(event) {
     const { name, value } = event.target;
     setTouched((current) => ({ ...current, [name]: true }));
-    setForm((current) => ({
-      ...current,
-      [name]: value,
-    }));
+    setForm((current) =>
+      name === 'category'
+        ? nextProductFormForCategory(current, value)
+        : {
+            ...current,
+            [name]: value,
+          }
+    );
   }
 
   function touchField(event) {
@@ -268,20 +112,18 @@ function QuickProductForm({ onCancel, onSaved, products }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
-    const validationError = Object.values(fieldErrors)[0] || validateProductForm(form, products);
+    const validationError = Object.values(fieldErrors)[0];
     setTouched({
       name: true,
       category: true,
       variety: true,
-      packagingSize: true,
-      packetCountPerCarton: true,
       rate: true,
       currentStock: true,
       lowStockThreshold: true,
       notes: true,
       productIdentity: true,
     });
-    setError(validationError);
+    setError(validationError || '');
 
     if (validationError) {
       toast.warning(validationError);
@@ -293,8 +135,9 @@ function QuickProductForm({ onCancel, onSaved, products }) {
     try {
       await productApi.create({
         ...form,
+        variety: form.variety.trim(),
+        rateMode: 'piece',
         rate: Number(form.rate || 0),
-        packetCountPerCarton: Number(form.packetCountPerCarton || 1),
         currentStock: Number(form.currentStock || 0),
         lowStockThreshold: Number(form.lowStockThreshold || 0),
       });
@@ -314,7 +157,7 @@ function QuickProductForm({ onCancel, onSaved, products }) {
       <div className="form-panel-header">
         <div>
           <span>New product</span>
-          <h2 id="quick-product-title">Add paper tea cup</h2>
+          <h2 id="quick-product-title">Add product</h2>
         </div>
         <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form">
           X
@@ -324,156 +167,115 @@ function QuickProductForm({ onCancel, onSaved, products }) {
       <form className="customer-form" onSubmit={handleSubmit}>
         <div className="field-wide form-section-title">
           <span>Product identity</span>
-          <p>Choose the category and cup size, then enter the packet and carton counts used by the factory.</p>
+          <p>Choose the category, product name, and size (optional for plastics). Packet and carton counts are entered during billing.</p>
         </div>
 
-        <label>
-          Product Name
-          <input
-            maxLength="80"
-            name="name"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            value={form.name}
-            {...fieldProps(touchedError(fieldErrors, touched, 'name'), 'quick-product-name-error')}
-          />
-          <FieldError id="quick-product-name-error" message={touchedError(fieldErrors, touched, 'name')} />
-        </label>
+        <div className="form-row-3">
+          <label>
+            Category
+            <select
+              name="category"
+              onBlur={touchField}
+              onChange={updateField}
+              required
+              value={form.category}
+              {...fieldProps(touchedError(fieldErrors, touched, 'category'), 'quick-product-category-error')}
+            >
+              {productCategoryOptions.map((option) => (
+                <option key={option} value={option}>
+                  {toTitleCase(option)}
+                </option>
+              ))}
+            </select>
+            <FieldError id="quick-product-category-error" message={touchedError(fieldErrors, touched, 'category')} />
+          </label>
 
-        <label>
-          Category
-          <select
-            name="category"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            value={form.category}
-            {...fieldProps(touchedError(fieldErrors, touched, 'category'), 'quick-product-category-error')}
-          >
-            {productCategoryOptions.map((option) => (
-              <option key={option} value={option}>
-                {option === 'non-spectra' ? 'Non Spectra' : 'Spectra'}
-              </option>
-            ))}
-          </select>
-          <FieldError id="quick-product-category-error" message={touchedError(fieldErrors, touched, 'category')} />
-        </label>
+          <label>
+            Product Name
+            <input
+              maxLength="80"
+              name="name"
+              onBlur={touchField}
+              onChange={updateField}
+              placeholder={isPlastics ? 'Enter the plastic product name' : 'Enter the product name'}
+              required
+              value={form.name}
+              {...fieldProps(touchedError(fieldErrors, touched, 'name'), 'quick-product-name-error')}
+            />
+            <FieldError id="quick-product-name-error" message={touchedError(fieldErrors, touched, 'name')} />
+          </label>
 
-        <label>
-          Cup Size (ml)
-          <input
-            list="quick-product-varieties"
-            name="variety"
-            onBlur={touchField}
-            onChange={updateField}
-            placeholder="Enter cup size"
-            required
-            value={form.variety}
-            {...fieldProps(touchedError(fieldErrors, touched, 'variety'), 'quick-product-variety-error')}
-          />
-          <FieldError id="quick-product-variety-error" message={touchedError(fieldErrors, touched, 'variety')} />
-        </label>
-
-        <label>
-          Cups per Packet
-          <input
-            min="1"
-            name="packagingSize"
-            onBlur={touchField}
-            onChange={updateField}
-            placeholder="Enter cups per packet"
-            required
-            step="1"
-            type="number"
-            value={form.packagingSize}
-            {...fieldProps(touchedError(fieldErrors, touched, 'packagingSize'), 'quick-product-packaging-error')}
-          />
-          <FieldError id="quick-product-packaging-error" message={touchedError(fieldErrors, touched, 'packagingSize')} />
-        </label>
+          <label>
+            {isPlastics ? 'Size (Optional)' : 'Cup Size (ml)'}
+            <input
+              autoComplete="off"
+              maxLength={isPlastics ? '30' : '4'}
+              name="variety"
+              onBlur={touchField}
+              onChange={updateField}
+              placeholder={isPlastics ? 'Enter the size (optional)' : 'Enter the cup size'}
+              required={!isPlastics}
+              value={form.variety}
+              {...fieldProps(touchedError(fieldErrors, touched, 'variety'), 'quick-product-variety-error')}
+            />
+            <FieldError id="quick-product-variety-error" message={touchedError(fieldErrors, touched, 'variety')} />
+          </label>
+        </div>
 
         <div className="field-wide form-section-title">
-          <span>Carton and base rate</span>
-          <p>Set the default product rate. Customer-specific rates are set from the customer profile and override this during billing.</p>
+          <span>Base rate (per piece) &amp; stock</span>
+          <p>Set the default per-piece rate and stock levels. Customer rates override this during billing.</p>
         </div>
 
-        <label>
-          Packets per Carton
-          <input
-            min="1"
-            name="packetCountPerCarton"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            step="1"
-            type="number"
-            value={form.packetCountPerCarton}
-            {...fieldProps(touchedError(fieldErrors, touched, 'packetCountPerCarton'), 'quick-product-packets-error')}
-          />
-          <FieldError id="quick-product-packets-error" message={touchedError(fieldErrors, touched, 'packetCountPerCarton')} />
-        </label>
+        <div className="form-row-3">
+          <label>
+            Base Rate (per piece)
+            <input
+              min="0.0001"
+              name="rate"
+              onBlur={touchField}
+              onChange={updateField}
+              placeholder="Enter the base rate per piece"
+              required
+              step="0.0001"
+              type="number"
+              value={form.rate}
+              {...fieldProps(touchedError(fieldErrors, touched, 'rate'), 'quick-product-rate-error')}
+            />
+            <FieldError id="quick-product-rate-error" message={touchedError(fieldErrors, touched, 'rate')} />
+          </label>
 
-        <label>
-          Base Rate Unit
-          <select name="rateMode" onBlur={touchField} onChange={updateField} value={form.rateMode}>
-            <option value="packet">Per packet</option>
-            <option value="piece">Per cup</option>
-          </select>
-        </label>
+          <label>
+            Opening Stock Cartons
+            <input
+              min="0"
+              name="currentStock"
+              onBlur={touchField}
+              onChange={updateField}
+              step="0.01"
+              type="number"
+              value={form.currentStock}
+              {...fieldProps(touchedError(fieldErrors, touched, 'currentStock'), 'quick-product-stock-error')}
+            />
+            <FieldError id="quick-product-stock-error" message={touchedError(fieldErrors, touched, 'currentStock')} />
+          </label>
 
-        <label>
-          Base Rate
-          <input
-            min="0.0001"
-            name="rate"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            step="0.0001"
-            type="number"
-            value={form.rate}
-            {...fieldProps(touchedError(fieldErrors, touched, 'rate'), 'quick-product-rate-error')}
-          />
-          <FieldError id="quick-product-rate-error" message={touchedError(fieldErrors, touched, 'rate')} />
-        </label>
+          <label>
+            Low-Stock Threshold
+            <input
+              min="0"
+              name="lowStockThreshold"
+              onBlur={touchField}
+              onChange={updateField}
+              step="0.01"
+              type="number"
+              value={form.lowStockThreshold}
+              {...fieldProps(touchedError(fieldErrors, touched, 'lowStockThreshold'), 'quick-product-threshold-error')}
+            />
+            <FieldError id="quick-product-threshold-error" message={touchedError(fieldErrors, touched, 'lowStockThreshold')} />
+          </label>
+        </div>
 
-        <label>
-          Opening Stock Cartons
-          <input
-            min="0"
-            name="currentStock"
-            onBlur={touchField}
-            onChange={updateField}
-            step="0.01"
-            type="number"
-            value={form.currentStock}
-            {...fieldProps(touchedError(fieldErrors, touched, 'currentStock'), 'quick-product-stock-error')}
-          />
-          <FieldError id="quick-product-stock-error" message={touchedError(fieldErrors, touched, 'currentStock')} />
-        </label>
-
-        <label>
-          Low-Stock Threshold
-          <input
-            min="0"
-            name="lowStockThreshold"
-            onBlur={touchField}
-            onChange={updateField}
-            step="0.01"
-            type="number"
-            value={form.lowStockThreshold}
-            {...fieldProps(touchedError(fieldErrors, touched, 'lowStockThreshold'), 'quick-product-threshold-error')}
-          />
-          <FieldError id="quick-product-threshold-error" message={touchedError(fieldErrors, touched, 'lowStockThreshold')} />
-        </label>
-
-        <ProductCartonPricePreview form={form} />
-
-        <datalist id="quick-product-varieties">
-          {cupSizeMlOptions.map((option) => (
-            <option key={option} value={option} />
-          ))}
-        </datalist>
         <label className="field-wide">
           Notes
           <textarea
@@ -712,7 +514,7 @@ function BillSlip({ bill }) {
             <strong>{company.companyName || 'FactoryLedger'}</strong>
             <span>{company.billTitle || 'Paper Tea Cup Bill'}</span>
             {company.phone ? <span>{company.phone}</span> : null}
-            {company.gstNumber ? <span>GST: {company.gstNumber}</span> : null}
+
           </div>
         </div>
         <div>
@@ -738,7 +540,7 @@ function BillSlip({ bill }) {
         <thead>
           <tr>
             <th>Product</th>
-            <th>Cups/Packet</th>
+            <th>Pcs/Packet</th>
             <th>Rate</th>
             <th>Cartons</th>
             <th>Packets/Carton</th>
@@ -749,7 +551,7 @@ function BillSlip({ bill }) {
           {bill.items.map((item) => (
             <tr key={`${item.product}-${item.unitSnapshot}`}>
               <td>{item.productNameSnapshot}</td>
-              <td>{item.unitSnapshot}</td>
+              <td>{item.unitSnapshot || '-'}</td>
               <td>{money(item.rateSnapshot)} / {item.rateModeSnapshot === 'piece' ? 'piece' : 'packet'}</td>
               <td>{money(item.quantity)}</td>
               <td>{money(item.packetCountPerCartonSnapshot || 1)}</td>
@@ -847,11 +649,14 @@ function NewBill() {
     const exactRateOverride = selectedCustomer?.rateOverrides?.find(
       (item) => item.product === product.id
     );
-    const categorySizeRateOverride = selectedCustomer?.rateOverrides?.find(
-      (item) =>
-        String(item.category || '').toLowerCase() === String(product.category || '').toLowerCase() &&
-        String(item.variety || '').toLowerCase() === String(product.variety || '').toLowerCase()
-    );
+    const categorySizeRateOverride = product.variety
+      ? selectedCustomer?.rateOverrides?.find(
+          (item) =>
+            !item.product &&
+            String(item.category || '').toLowerCase() === String(product.category || '').toLowerCase() &&
+            String(item.variety || '').toLowerCase() === String(product.variety || '').toLowerCase()
+        )
+      : null;
     const rateOverride = exactRateOverride || categorySizeRateOverride;
 
     return rateOverride
@@ -867,8 +672,8 @@ function NewBill() {
     return { rate: product.rate, rateMode: product.rateMode || 'packet' };
   }
 
-  function packetRateForProduct(product, pricing = pricingForProduct(product)) {
-    const packagingSize = Number(product?.packagingSize || 0);
+  function packetRateForItem(item, pricing) {
+    const packagingSize = Number(item?.packagingSize || 0);
 
     if (pricing.rateMode === 'piece') {
       return packagingSize * pricing.rate;
@@ -877,8 +682,12 @@ function NewBill() {
     return pricing.rate;
   }
 
-  function lineTotalForProduct(product, quantity, pricing = pricingForProduct(product)) {
-    return packetRateForProduct(product, pricing) * Number(product?.packetCountPerCarton || 1) * quantity;
+  function lineTotalForItem(item, pricing) {
+    return (
+      packetRateForItem(item, pricing) *
+      Number(item?.packetCountPerCarton || 1) *
+      Number(item?.quantity || 0)
+    );
   }
 
   const draftProduct = productById.get(lineDraft.product);
@@ -888,6 +697,8 @@ function NewBill() {
     draftProduct && selectedCustomer?.rateOverrides?.some((rateOverride) =>
       rateOverride.product === draftProduct.id ||
       (
+        Boolean(draftProduct.variety) &&
+        !rateOverride.product &&
         String(rateOverride.category || '').toLowerCase() === String(draftProduct.category || '').toLowerCase() &&
         String(rateOverride.variety || '').toLowerCase() === String(draftProduct.variety || '').toLowerCase()
       )
@@ -898,27 +709,30 @@ function NewBill() {
     rateMode: lineDraft.rateMode || 'piece',
   };
   const draftLineTotal = draftProduct
-    ? lineTotalForProduct(draftProduct, Number(lineDraft.quantity || 0), draftEditablePricing)
+    ? lineTotalForItem(lineDraft, draftEditablePricing)
     : 0;
 
-  function formulaText(product, pricing, packetRate) {
-    if (!product) {
+  function formulaText(item, pricing, packetRate) {
+    if (!item?.product) {
       return 'Select product';
     }
 
+    const packetsPerCarton = item.packetCountPerCarton || 1;
     if (pricing.rateMode === 'piece') {
-      return `${product.packagingSize} x ${money(pricing.rate)} x ${product.packetCountPerCarton || 1}`;
+      return `${item.packagingSize || 'pcs/pkt'} x ${money(pricing.rate)} x ${packetsPerCarton}`;
     }
 
-    return `${product.packetCountPerCarton || 1} x ${money(packetRate)}`;
+    return `${packetsPerCarton} x ${money(packetRate)}`;
   }
 
   const summary = useMemo(() => {
     const subtotal = items.reduce((total, item) => {
       const product = productById.get(item.product);
-      const quantity = Number(item.quantity || 0);
+      if (!product) {
+        return total;
+      }
       const pricing = { rate: Number(item.rate || 0), rateMode: item.rateMode || 'piece' };
-      return total + lineTotalForProduct(product, quantity, pricing);
+      return total + lineTotalForItem(item, pricing);
     }, 0);
     const total = subtotal;
     const paid = Number(paidAmount || 0);
@@ -931,6 +745,9 @@ function NewBill() {
     const product = productById.get(lineDraft.product);
     const quantity = Number(lineDraft.quantity || 0);
     const rate = Number(lineDraft.rate || 0);
+    const rateMode = lineDraft.rateMode || 'piece';
+    const packagingSize = Number(lineDraft.packagingSize || 0);
+    const packetsPerCarton = Number(lineDraft.packetCountPerCarton || 0);
 
     if (!lineDraft.product) {
       errors.product = 'Select a product before adding it to the bill';
@@ -946,6 +763,25 @@ function NewBill() {
       errors.quantity = 'Cartons must be greater than zero';
     } else if (product && quantity > product.currentStock) {
       errors.quantity = `${product.displayName} has only ${product.currentStock} cartons in stock`;
+    }
+
+    if (rateMode === 'piece') {
+      if (!String(lineDraft.packagingSize || '').trim()) {
+        errors.packagingSize = 'Pieces per packet is required';
+      } else if (!Number.isInteger(packagingSize) || packagingSize < 1) {
+        errors.packagingSize = 'Pieces per packet must be a whole number';
+      }
+    } else if (
+      String(lineDraft.packagingSize || '').trim() &&
+      (!Number.isInteger(packagingSize) || packagingSize < 1)
+    ) {
+      errors.packagingSize = 'Pieces per packet must be a whole number';
+    }
+
+    if (!String(lineDraft.packetCountPerCarton || '').trim()) {
+      errors.packetCountPerCarton = 'Packets per carton is required';
+    } else if (!Number.isInteger(packetsPerCarton) || packetsPerCarton < 1) {
+      errors.packetCountPerCarton = 'Packets per carton must be a whole number';
     }
 
     if (!lineDraft.rate) {
@@ -994,6 +830,9 @@ function NewBill() {
     const product = productById.get(item.product);
     const quantity = Number(item.quantity || 0);
     const rate = Number(item.rate || 0);
+    const rateMode = item.rateMode || 'piece';
+    const packagingSize = Number(item.packagingSize || 0);
+    const packetsPerCarton = Number(item.packetCountPerCarton || 0);
 
     if (!product) {
       errors.product = 'Product removed';
@@ -1005,6 +844,25 @@ function NewBill() {
       errors.quantity = 'Cartons must be greater than zero';
     } else if (product && quantity > product.currentStock) {
       errors.quantity = `Only ${product.currentStock} cartons in stock`;
+    }
+
+    if (rateMode === 'piece') {
+      if (!String(item.packagingSize || '').trim()) {
+        errors.packagingSize = 'Pcs/pkt required';
+      } else if (!Number.isInteger(packagingSize) || packagingSize < 1) {
+        errors.packagingSize = 'Whole number >= 1';
+      }
+    } else if (
+      String(item.packagingSize || '').trim() &&
+      (!Number.isInteger(packagingSize) || packagingSize < 1)
+    ) {
+      errors.packagingSize = 'Whole number >= 1';
+    }
+
+    if (!String(item.packetCountPerCarton || '').trim()) {
+      errors.packetCountPerCarton = 'Pkts/ctn required';
+    } else if (!Number.isInteger(packetsPerCarton) || packetsPerCarton < 1) {
+      errors.packetCountPerCarton = 'Whole number >= 1';
     }
 
     if (!item.rate) {
@@ -1045,6 +903,7 @@ function NewBill() {
       return {
         ...current,
         product: value,
+        packetCountPerCarton: current.packetCountPerCarton || '1',
         rate: pricing.rate ? String(pricing.rate) : '',
         rateMode: pricing.rateMode || 'piece',
       };
@@ -1064,9 +923,16 @@ function NewBill() {
     setDraftTouched({
       product: true,
       quantity: true,
+      packagingSize: true,
+      packetCountPerCarton: true,
       rate: true,
     });
-    const draftError = draftFieldErrors.product || draftFieldErrors.quantity || draftFieldErrors.rate;
+    const draftError =
+      draftFieldErrors.product ||
+      draftFieldErrors.quantity ||
+      draftFieldErrors.packagingSize ||
+      draftFieldErrors.packetCountPerCarton ||
+      draftFieldErrors.rate;
 
     if (draftError) {
       setError(draftError);
@@ -1077,23 +943,12 @@ function NewBill() {
     const product = productById.get(lineDraft.product);
     const quantity = Number(lineDraft.quantity || 0);
     const rate = Number(lineDraft.rate || 0);
+    const rateMode = lineDraft.rateMode || 'piece';
+    const packagingSize = String(lineDraft.packagingSize || '').trim();
+    const packetCountPerCarton = String(lineDraft.packetCountPerCarton || '1').trim();
 
     if (!product) {
       const message = 'Select a product before adding it to the bill';
-      setError(message);
-      toast.warning(message);
-      return;
-    }
-
-    if (!Number.isFinite(quantity) || quantity <= 0) {
-      const message = 'Cartons must be greater than zero';
-      setError(message);
-      toast.warning(message);
-      return;
-    }
-
-    if (!Number.isFinite(rate) || rate <= 0) {
-      const message = 'Rate must be greater than zero';
       setError(message);
       toast.warning(message);
       return;
@@ -1118,8 +973,10 @@ function NewBill() {
       {
         product: lineDraft.product,
         quantity: String(quantity),
+        packagingSize,
+        packetCountPerCarton,
         rate: String(rate),
-        rateMode: lineDraft.rateMode || 'piece',
+        rateMode,
       },
     ]);
     setLineDraft(emptyBillLineDraft);
@@ -1164,6 +1021,9 @@ function NewBill() {
       const product = productById.get(item.product);
       const quantity = Number(item.quantity || 0);
       const rate = Number(item.rate || 0);
+      const rateMode = item.rateMode || 'piece';
+      const packagingSize = Number(item.packagingSize || 0);
+      const packetsPerCarton = Number(item.packetCountPerCarton || 0);
 
       if (!product) {
         return 'Select a product for every bill line';
@@ -1171,6 +1031,14 @@ function NewBill() {
 
       if (!Number.isFinite(quantity) || quantity <= 0) {
         return 'Cartons must be greater than zero';
+      }
+
+      if (rateMode === 'piece' && (!Number.isInteger(packagingSize) || packagingSize < 1)) {
+        return 'Pieces per packet must be a whole number greater than zero';
+      }
+
+      if (!Number.isInteger(packetsPerCarton) || packetsPerCarton < 1) {
+        return 'Packets per carton must be a whole number greater than zero';
       }
 
       if (!Number.isFinite(rate) || rate <= 0) {
@@ -1216,6 +1084,8 @@ function NewBill() {
     setItemTouched(Object.fromEntries(
       items.flatMap((_item, index) => [
         [`${index}.quantity`, true],
+        [`${index}.packagingSize`, true],
+        [`${index}.packetCountPerCarton`, true],
         [`${index}.rate`, true],
       ])
     ));
@@ -1235,6 +1105,8 @@ function NewBill() {
         items: items.map((item) => ({
           product: item.product,
           quantity: Number(item.quantity),
+          packagingSize: item.packagingSize ? Number(item.packagingSize) : undefined,
+          packetCountPerCarton: Number(item.packetCountPerCarton || 1),
           rate: Number(item.rate),
           rateMode: item.rateMode || 'piece',
         })),
@@ -1269,7 +1141,7 @@ function NewBill() {
       <header className="page-header">
         <div>
           <span>New Bill</span>
-          <h1>Create paper cup bill</h1>
+          <h1>Create bill</h1>
         </div>
       </header>
 
@@ -1296,9 +1168,7 @@ function NewBill() {
                   </option>
                 ))}
               </select>
-              <button className="secondary-button" type="button" onClick={() => setIsCustomerFormOpen(true)}>
-                Add Customer
-              </button>
+              <button className="action-icon-btn secondary-button" type="button" onClick={() => setIsCustomerFormOpen(true)} aria-label="Add Customer" title="Add Customer"><UserPlus size={16} aria-hidden="true" /></button>
               </div>
               <FieldError id="bill-customer-error" message={touchedError(billFieldErrors, billTouched, 'customer')} />
             </label>
@@ -1318,19 +1188,17 @@ function NewBill() {
           <div className="table-header-row">
             <div>
               <h2>Add product to bill</h2>
-              <p className="table-subtext">Pick one product, confirm cartons and rate, then add it to the bill list.</p>
+              <p className="table-subtext">Pick a product, enter packing for this order, cartons, and rate, then add it to the bill list.</p>
             </div>
             <div className="row-actions">
-              <button className="secondary-button" type="button" onClick={() => setIsProductFormOpen(true)}>
-                Add Product
-              </button>
+              <button className="secondary-button btn-with-icon" type="button" onClick={() => setIsProductFormOpen(true)}><PackagePlus size={16} aria-hidden="true" /> Add Product</button>
             </div>
           </div>
 
           {products.length === 0 ? (
             <div className="empty-state">
               <strong>No products available</strong>
-              <p>Add a paper tea cup product before creating bill rows.</p>
+              <p>Add a product before creating bill rows.</p>
               <button type="button" onClick={() => setIsProductFormOpen(true)}>
                 Add Product
               </button>
@@ -1361,6 +1229,7 @@ function NewBill() {
                   <input
                     min="0.01"
                     onBlur={() => setDraftTouched((current) => ({ ...current, quantity: true }))}
+                    placeholder="Enter cartons"
                     step="0.01"
                     type="number"
                     value={lineDraft.quantity}
@@ -1371,10 +1240,41 @@ function NewBill() {
                 </label>
 
                 <label>
+                  Pcs / Packet
+                  <input
+                    min="1"
+                    onBlur={() => setDraftTouched((current) => ({ ...current, packagingSize: true }))}
+                    placeholder={lineDraft.rateMode === 'piece' ? 'Enter pcs/packet' : 'Optional pcs/packet'}
+                    step="1"
+                    type="number"
+                    value={lineDraft.packagingSize}
+                    onChange={(event) => updateLineDraft('packagingSize', event.target.value)}
+                    {...fieldProps(touchedError(draftFieldErrors, draftTouched, 'packagingSize'), 'bill-draft-packaging-error')}
+                  />
+                  <FieldError id="bill-draft-packaging-error" message={touchedError(draftFieldErrors, draftTouched, 'packagingSize')} />
+                </label>
+
+                <label>
+                  Pkts / Carton
+                  <input
+                    min="1"
+                    onBlur={() => setDraftTouched((current) => ({ ...current, packetCountPerCarton: true }))}
+                    placeholder="Enter pkts/carton"
+                    step="1"
+                    type="number"
+                    value={lineDraft.packetCountPerCarton}
+                    onChange={(event) => updateLineDraft('packetCountPerCarton', event.target.value)}
+                    {...fieldProps(touchedError(draftFieldErrors, draftTouched, 'packetCountPerCarton'), 'bill-draft-packets-error')}
+                  />
+                  <FieldError id="bill-draft-packets-error" message={touchedError(draftFieldErrors, draftTouched, 'packetCountPerCarton')} />
+                </label>
+
+                <label>
                   Billing Rate
                   <input
                     min="0.01"
                     onBlur={() => setDraftTouched((current) => ({ ...current, rate: true }))}
+                    placeholder="Enter billing rate"
                     step="0.0001"
                     type="number"
                     value={lineDraft.rate}
@@ -1387,14 +1287,12 @@ function NewBill() {
                 <label>
                   Rate Unit
                   <select value={lineDraft.rateMode} onChange={(event) => updateLineDraft('rateMode', event.target.value)}>
-                    <option value="piece">Per cup</option>
+                    <option value="piece">Per piece / cup</option>
                     <option value="packet">Per packet</option>
                   </select>
                 </label>
 
-                <button type="button" onClick={addDraftToBill}>
-                  Add to Bill
-                </button>
+                <button className="btn-with-icon" type="button" onClick={addDraftToBill}><Plus size={16} aria-hidden="true" /> Add</button>
               </div>
 
               <div className="bill-rate-strip">
@@ -1429,6 +1327,8 @@ function NewBill() {
                         <tr>
                           <th>Product</th>
                           <th>Cartons</th>
+                          <th>Pcs / Pkt</th>
+                          <th>Pkts / Ctn</th>
                           <th>Rate</th>
                           <th>Formula</th>
                           <th>Total</th>
@@ -1439,15 +1339,15 @@ function NewBill() {
                         {items.map((item, index) => {
                           const product = productById.get(item.product);
                           const pricing = { rate: Number(item.rate || 0), rateMode: item.rateMode || 'piece' };
-                          const packetRate = packetRateForProduct(product, pricing);
-                          const lineTotal = product ? lineTotalForProduct(product, Number(item.quantity || 0), pricing) : 0;
+                          const packetRate = packetRateForItem(item, pricing);
+                          const lineTotal = product ? lineTotalForItem(item, pricing) : 0;
 
                           return (
                             <tr key={`${item.product}-${index}`}>
                               <td>
                                 <div className="product-title-cell">
-                                  <strong>{product ? `${toTitleCase(product.category)} / ${product.variety}ml` : 'Product removed'}</strong>
-                                  <span>{product ? `${product.packagingSize}x${product.packetCountPerCarton || 1}` : ''}</span>
+                                  <strong>{product ? product.name : 'Product removed'}</strong>
+                                  <span>{product ? `${product.categoryLabel || toTitleCase(product.category)}${product.variety ? ` / ${formatVarietyLabel(product.variety)}` : ''}` : ''}</span>
                                 </div>
                               </td>
                               <td>
@@ -1463,6 +1363,31 @@ function NewBill() {
                                 <FieldError id={`bill-item-${index}-quantity-error`} message={itemError(index, 'quantity')} />
                               </td>
                               <td>
+                                <input
+                                  min="1"
+                                  onBlur={() => setItemTouched((current) => ({ ...current, [`${index}.packagingSize`]: true }))}
+                                  placeholder={pricing.rateMode === 'piece' ? 'Enter pcs/packet' : 'Optional'}
+                                  step="1"
+                                  type="number"
+                                  value={item.packagingSize}
+                                  onChange={(event) => updateItem(index, 'packagingSize', event.target.value)}
+                                  {...fieldProps(itemError(index, 'packagingSize'), `bill-item-${index}-packaging-error`)}
+                                />
+                                <FieldError id={`bill-item-${index}-packaging-error`} message={itemError(index, 'packagingSize')} />
+                              </td>
+                              <td>
+                                <input
+                                  min="1"
+                                  onBlur={() => setItemTouched((current) => ({ ...current, [`${index}.packetCountPerCarton`]: true }))}
+                                  step="1"
+                                  type="number"
+                                  value={item.packetCountPerCarton}
+                                  onChange={(event) => updateItem(index, 'packetCountPerCarton', event.target.value)}
+                                  {...fieldProps(itemError(index, 'packetCountPerCarton'), `bill-item-${index}-packets-error`)}
+                                />
+                                <FieldError id={`bill-item-${index}-packets-error`} message={itemError(index, 'packetCountPerCarton')} />
+                              </td>
+                              <td>
                                 <div className="line-rate-editor">
                                   <input
                                     min="0.01"
@@ -1474,20 +1399,18 @@ function NewBill() {
                                     {...fieldProps(itemError(index, 'rate'), `bill-item-${index}-rate-error`)}
                                   />
                                   <select value={item.rateMode} onChange={(event) => updateItem(index, 'rateMode', event.target.value)}>
-                                    <option value="piece">Per cup</option>
+                                    <option value="piece">Per piece</option>
                                     <option value="packet">Per packet</option>
                                   </select>
                                 </div>
                                 <FieldError id={`bill-item-${index}-rate-error`} message={itemError(index, 'rate')} />
                               </td>
-                              <td>{product ? formulaText(product, pricing, packetRate) : ''}</td>
+                              <td>{product ? formulaText(item, pricing, packetRate) : ''}</td>
                               <td>
                                 <strong>{money(lineTotal)}</strong>
                               </td>
                               <td>
-                                <button className="secondary-button" type="button" onClick={() => removeItem(index)}>
-                                  Remove
-                                </button>
+                                <button className="action-icon-btn danger-button" type="button" onClick={() => removeItem(index)} aria-label="Remove" title="Remove item"><Trash2 size={15} aria-hidden="true" /></button>
                               </td>
                             </tr>
                           );
@@ -1495,14 +1418,14 @@ function NewBill() {
                       </tbody>
                       <tfoot>
                         <tr>
-                          <td colSpan="4" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Total Amount:</td>
+                          <td colSpan="6" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Total Amount:</td>
                           <td style={{ padding: '12px' }}>
                             <strong>{money(summary.total)}</strong>
                           </td>
                           <td></td>
                         </tr>
                         <tr>
-                          <td colSpan="4" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Paid Amount:</td>
+                          <td colSpan="6" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Paid Amount:</td>
                           <td style={{ padding: '12px' }}>
                             <input
                               type="number"
@@ -1521,7 +1444,7 @@ function NewBill() {
                           <td></td>
                         </tr>
                         <tr>
-                          <td colSpan="4" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Due Amount:</td>
+                          <td colSpan="6" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Due Amount:</td>
                           <td style={{ padding: '12px' }}>
                             <strong className={summary.due > 0 ? 'amount-due' : ''}>{money(summary.due)}</strong>
                           </td>
@@ -1555,9 +1478,7 @@ function NewBill() {
           {error ? <p className="form-error field-wide">{error}</p> : null}
 
           <div className="form-actions field-wide" style={{ marginTop: '20px' }}>
-            <button disabled={isSaving} type="submit">
-              {isSaving ? 'Saving bill...' : 'Save bill'}
-            </button>
+            <button className="btn-with-icon" disabled={isSaving} type="submit"><Save size={16} aria-hidden="true" /> {isSaving ? 'Saving bill...' : 'Save bill'}</button>
           </div>
         </section>
       </form>
@@ -1566,12 +1487,10 @@ function NewBill() {
         <section className="workspace-panel">
           <div className="table-header-row">
             <h2>Saved bill</h2>
-            <button type="button" onClick={() => {
+            <button className="btn-with-icon" type="button" onClick={() => {
               toast.info('Opening print dialog for the saved bill.');
               window.print();
-            }}>
-              Print / Save PDF
-            </button>
+            }}><Printer size={16} aria-hidden="true" /> Print / Save PDF</button>
           </div>
           <BillSlip bill={savedBill} />
         </section>

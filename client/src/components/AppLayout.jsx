@@ -6,6 +6,7 @@ import {
   FileClock,
   FilePlus2,
   LayoutDashboard,
+  LogOut,
   Moon,
   Package,
   Settings,
@@ -87,7 +88,8 @@ function AppLayout() {
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
           </div>
-          <button type="button" onClick={logout}>
+          <button className="btn-with-icon" type="button" onClick={logout}>
+            <LogOut size={16} aria-hidden="true" />
             Logout
           </button>
         </div>

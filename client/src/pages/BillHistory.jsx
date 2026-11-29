@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Eye, Printer, RotateCcw, X, XCircle } from 'lucide-react';
 import { billApi } from '../services/api';
 import { useToast } from '../components/ToastProvider.jsx';
 
@@ -25,7 +26,6 @@ function BillSlip({ bill }) {
             <strong>{company.companyName || 'FactoryLedger'}</strong>
             <span>{company.billTitle || 'Paper Tea Cup Bill'}</span>
             {company.phone ? <span>{company.phone}</span> : null}
-            {company.gstNumber ? <span>GST: {company.gstNumber}</span> : null}
           </div>
         </div>
         <div>
@@ -59,7 +59,7 @@ function BillSlip({ bill }) {
         <thead>
           <tr>
             <th>Product</th>
-            <th>Cups/Packet</th>
+            <th>Pcs/Packet</th>
             <th>Rate</th>
             <th>Cartons</th>
             <th>Packets/Carton</th>
@@ -70,8 +70,8 @@ function BillSlip({ bill }) {
           {bill.items.map((item) => (
             <tr key={`${item.product}-${item.unitSnapshot}`}>
               <td>{item.productNameSnapshot}</td>
-              <td>{item.unitSnapshot}</td>
-              <td>{money(item.rateSnapshot)} / {item.rateModeSnapshot === 'piece' ? 'cup' : 'packet'}</td>
+              <td>{item.unitSnapshot || '-'}</td>
+              <td>{money(item.rateSnapshot)} / {item.rateModeSnapshot === 'piece' ? 'piece' : 'packet'}</td>
               <td>{money(item.quantity)}</td>
               <td>{money(item.packetCountPerCartonSnapshot || 1)}</td>
               <td>{money(item.lineTotal)}</td>
@@ -190,7 +190,7 @@ function BillHistory() {
           Search bills
           <input
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search saved bills"
+            placeholder="Search bills by number or customer"
             value={search}
           />
         </label>
@@ -213,13 +213,14 @@ function BillHistory() {
           To
           <input onChange={(event) => setTo(event.target.value)} type="date" value={to} />
         </label>
-        <button className="secondary-button" type="button" onClick={() => {
+        <button className="secondary-button btn-with-icon" type="button" onClick={() => {
           setSearch('');
           setStatus('');
           setFrom('');
           setTo('');
         }}>
-          Clear filters
+          <RotateCcw size={15} aria-hidden="true" />
+          Clear
         </button>
       </section>
 
@@ -271,8 +272,14 @@ function BillHistory() {
                     </td>
                     <td data-label="Date">{new Date(bill.createdAt).toLocaleDateString()}</td>
                     <td data-label="Action">
-                      <button className="secondary-button compact-button" type="button" onClick={() => openBill(bill)}>
-                        View
+                      <button
+                        className="action-icon-btn secondary-button"
+                        type="button"
+                        onClick={() => openBill(bill)}
+                        aria-label="View"
+                        title="View bill"
+                      >
+                        <Eye size={16} aria-hidden="true" />
                       </button>
                     </td>
                   </tr>
@@ -293,20 +300,22 @@ function BillHistory() {
                   <h2>{selectedBill.billNumber}</h2>
                   <p>{selectedBill.customerNameSnapshot} / {selectedBill.customerPhoneSnapshot}</p>
                 </div>
-                <button className="secondary-button" type="button" onClick={() => setSelectedBill(null)}>
-                  Close
+                <button className="icon-button" type="button" onClick={() => setSelectedBill(null)} aria-label="Close" title="Close">
+                  <X size={18} aria-hidden="true" />
                 </button>
               </div>
 
               <div className="quick-actions">
-                <button type="button" onClick={() => {
+                <button className="btn-with-icon" type="button" onClick={() => {
                   toast.info('Opening print dialog for this bill.');
                   window.print();
                 }}>
+                  <Printer size={16} aria-hidden="true" />
                   Print / PDF
                 </button>
                 {selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
-                  <button className="btn-danger-soft" disabled={isCancelling} type="button" onClick={handleCancelBill}>
+                  <button className="btn-danger-soft btn-with-icon" disabled={isCancelling} type="button" onClick={handleCancelBill}>
+                    <XCircle size={16} aria-hidden="true" />
                     {isCancelling ? 'Cancelling...' : 'Cancel bill'}
                   </button>
                 ) : null}

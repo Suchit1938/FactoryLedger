@@ -5,6 +5,8 @@ import { billApi } from '../services/api';
 const emptyBillLineDraft = {
   product: '',
   quantity: '',
+  packagingSize: '',
+  packetCountPerCarton: '1',
   rate: '',
   rateMode: 'piece',
 };
@@ -72,6 +74,8 @@ export default function useBillForm({ defaultAmounts }) {
         items: items.map((item) => ({
           product: item.product,
           quantity: Number(item.quantity),
+          packagingSize: item.packagingSize ? Number(item.packagingSize) : undefined,
+          packetCountPerCarton: Number(item.packetCountPerCarton || 1),
           rate: Number(item.rate),
           rateMode: item.rateMode || 'piece',
         })),

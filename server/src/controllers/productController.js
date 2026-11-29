@@ -1,9 +1,9 @@
 const { Product, rateModes } = require('../models/Product');
 const { StockMovement, movementReasons } = require('../models/StockMovement');
+const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const {
   normalizeSearch,
   normalizeText: validateText,
-  parsePositiveInteger,
   requireObjectId,
 } = require('../utils/validation');
 
@@ -53,32 +53,24 @@ function normalizeChoice(value) {
   return String(value || '').trim().toLowerCase();
 }
 
-function normalizeText(value) {
-  return String(value || '').trim();
-}
-
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
+function escapeRegex(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function serializeProduct(product) {
   const categoryLabel = toTitleCase(product.category);
-  const displayName = `${product.name} ${categoryLabel} ${product.variety}ml - ${product.packagingSize} cups/packet - ${product.packetCountPerCarton} packets/carton`;
+  const displayName = formatProductDisplayName(product);
 
   return {
     id: product._id.toString(),
     name: product.name,
     category: product.category,
     categoryLabel,
-    variety: product.variety,
-    packagingSize: product.packagingSize,
+    variety: product.variety || '',
+    packagingSize: product.packagingSize || '',
     unitLabel: product.unitLabel,
-    packetCountPerCarton: product.packetCountPerCarton,
-    rateMode: product.rateMode || 'packet',
+    packetCountPerCarton: product.packetCountPerCarton || 1,
+    rateMode: product.rateMode || 'piece',
     rate: product.rate,
     currentStock: product.currentStock,
     lowStockThreshold: product.lowStockThreshold,
@@ -108,9 +100,11 @@ function serializeMovement(movement) {
 }
 
 function buildProductPayload(body, userId, existingProduct) {
-  const name = validateText(body.name || 'Paper Tea Cup', 80, 'Product name') || 'Paper Tea Cup';
-  const category = normalizeText(validateText(body.category, 40, 'Category'));
-  const variety = validateText(body.variety, 10, 'Cup size ml');
+  const category = normalizeChoice(validateText(body.category, 40, 'Category'));
+  const isPlastics = category === 'plastics';
+  const rawName = validateText(body.name, 80, 'Product name');
+  const name = isPlastics ? rawName : rawName || 'Paper Cup';
+  const variety = validateText(body.variety, 30, isPlastics ? 'Size' : 'Cup size ml');
   const unitLabel = validateText(body.unitLabel || 'pack', 20, 'Unit label') || 'pack';
 
   if (!category) {
@@ -119,29 +113,35 @@ function buildProductPayload(body, userId, existingProduct) {
     throw error;
   }
 
-  if (!variety) {
-    const error = new Error('Cup size ml is required');
+  if (!name) {
+    const error = new Error('Product name is required');
     error.statusCode = 400;
     throw error;
   }
 
-  if (!/^\d{1,4}$/.test(variety)) {
-    const error = new Error('Cup size ml must be a whole number');
-    error.statusCode = 400;
-    throw error;
+  if (!isPlastics) {
+    if (!variety) {
+      const error = new Error('Cup size ml is required');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (!/^\d{1,4}$/.test(variety)) {
+      const error = new Error('Cup size ml must be a whole number');
+      error.statusCode = 400;
+      throw error;
+    }
   }
 
   return {
     name,
     category,
-    variety,
-    packagingSize: String(parsePositiveInteger(body.packagingSize, 'Cups per packet')),
+    variety: variety || '',
+    packagingSize: '',
     unitLabel,
-    packetCountPerCarton: parsePositiveInteger(body.packetCountPerCarton || 1, 'Packets per carton'),
-    rateMode: rateModes.includes(normalizeChoice(body.rateMode || 'packet'))
-      ? normalizeChoice(body.rateMode || 'packet')
-      : 'packet',
-    rate: parseRate(body.rate, 'Rate'),
+    packetCountPerCarton: 1,
+    rateMode: 'piece',
+    rate: parseRate(body.rate, 'Base rate'),
     currentStock: existingProduct
       ? existingProduct.currentStock
       : parseNonNegativeNumber(body.currentStock, 'Current stock'),
@@ -153,16 +153,15 @@ function buildProductPayload(body, userId, existingProduct) {
 
 async function ensureUniqueProduct(payload, excludedId) {
   const duplicate = await Product.findOne({
+    name: { $regex: `^${escapeRegex(payload.name)}$`, $options: 'i' },
     category: payload.category,
-    variety: payload.variety,
-    packagingSize: payload.packagingSize,
-    packetCountPerCarton: payload.packetCountPerCarton,
+    variety: payload.variety ? { $regex: `^${escapeRegex(payload.variety)}$`, $options: 'i' } : '',
     isActive: true,
     ...(excludedId ? { _id: { $ne: excludedId } } : {}),
   });
 
   if (duplicate) {
-    const error = new Error('This product is already added with the same category, cup size, cups per packet, and packets per carton');
+    const error = new Error('This product is already added with the same name, category, and size');
     error.statusCode = 409;
     throw error;
   }
@@ -201,12 +200,12 @@ async function listProducts(req, res, next) {
     if (search) {
       query.$or = [
         { name: { $regex: search, $options: 'i' } },
+        { category: { $regex: search, $options: 'i' } },
         { variety: { $regex: search, $options: 'i' } },
-        { packagingSize: { $regex: search, $options: 'i' } },
       ];
     }
 
-    const products = await Product.find(query).sort({ category: 1, variety: 1, packagingSize: 1 });
+    const products = await Product.find(query).sort({ category: 1, name: 1, variety: 1 });
     res.json({ products: products.map(serializeProduct) });
   } catch (error) {
     next(error);

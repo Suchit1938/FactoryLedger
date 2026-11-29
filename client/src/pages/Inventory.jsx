@@ -1,8 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ArchiveX, PackagePlus, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import { productApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
-import { isPositiveMoney } from '../utils/validation.js';
+import {
+  emptyProductForm,
+  formatVarietyLabel,
+  nextProductFormForCategory,
+  productCategoryOptions,
+  toTitleCase,
+  validateProductFields,
+} from '../utils/productHelpers.js';
 
 const stockReasons = [
   { value: 'purchase', label: 'Purchase' },
@@ -10,23 +18,6 @@ const stockReasons = [
   { value: 'adjustment', label: 'Adjustment' },
   { value: 'wastage', label: 'Wastage' },
 ];
-
-const emptyProductForm = {
-  name: 'Paper Tea Cup',
-  category: 'non-spectra',
-  variety: '55',
-  packagingSize: '24',
-  unitLabel: 'pack',
-  packetCountPerCarton: '224',
-  rateMode: 'piece',
-  rate: '0',
-  currentStock: '0',
-  lowStockThreshold: '0',
-  notes: '',
-};
-
-const productCategoryOptions = ['non-spectra', 'spectra'];
-const cupSizeMlOptions = ['55', '85', '110'];
 
 const emptyStockForm = {
   type: 'in',
@@ -49,33 +40,6 @@ function formatRate(value) {
   });
 }
 
-function basePacketRate(product) {
-  const rate = Number(product?.rate || 0);
-  const cupsPerPacket = Number(product?.packagingSize || 0);
-
-  if (product?.rateMode === 'piece') {
-    return cupsPerPacket * rate;
-  }
-
-  return rate;
-}
-
-function baseCartonPrice(product) {
-  return basePacketRate(product) * Number(product?.packetCountPerCarton || 0);
-}
-
-function cartonFormula(product) {
-  if (!product) {
-    return '';
-  }
-
-  if (product.rateMode === 'piece') {
-    return `${product.packagingSize || 0} * ${formatRate(product.rate)} * ${product.packetCountPerCarton || 0}`;
-  }
-
-  return `${formatRate(product.rate)} * ${product.packetCountPerCarton || 0}`;
-}
-
 function stockRatio(product) {
   const threshold = Number(product?.lowStockThreshold || 0);
   const stock = Number(product?.currentStock || 0);
@@ -85,139 +49,6 @@ function stockRatio(product) {
   }
 
   return Math.min(100, Math.round((stock / threshold) * 100));
-}
-
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
-
-function normalizeProductPart(value) {
-  return String(value || '').trim().toLowerCase();
-}
-
-function productIdentityKey(product) {
-  return [
-    normalizeProductPart(product.category),
-    normalizeProductPart(product.variety),
-    normalizeProductPart(product.packagingSize),
-    String(Number(product.packetCountPerCarton || 0)),
-  ].join('|');
-}
-
-function validateProductForm(form, existingProducts = [], editingProductId) {
-  if (!form.name.trim()) {
-    return 'Product name is required';
-  }
-
-  if (!form.category.trim()) {
-    return 'Category is required';
-  }
-
-  if (!form.variety.trim()) {
-    return 'Cup size ml is required';
-  }
-
-  if (!/^\d{1,4}$/.test(form.variety.trim())) {
-    return 'Cup size ml must be a whole number';
-  }
-
-  if (!form.packagingSize.trim()) {
-    return 'Cups per packet is required';
-  }
-
-  if (!Number.isInteger(Number(form.packagingSize)) || Number(form.packagingSize) < 1) {
-    return 'Cups per packet must be a whole number greater than zero';
-  }
-
-  if (!Number.isInteger(Number(form.packetCountPerCarton)) || Number(form.packetCountPerCarton) < 1) {
-    return 'Packets per carton must be a whole number greater than zero';
-  }
-
-  if (!isPositiveMoney(form.rate, 4)) {
-    return 'Base rate must be greater than zero and use at most 4 decimal places';
-  }
-
-  if (!Number.isFinite(Number(form.currentStock)) || Number(form.currentStock) < 0) {
-    return 'Opening stock cannot be negative';
-  }
-
-  if (!Number.isFinite(Number(form.lowStockThreshold)) || Number(form.lowStockThreshold) < 0) {
-    return 'Low-stock threshold cannot be negative';
-  }
-
-  if (form.name.length > 80 || form.notes.length > 500) {
-    return 'Product name must be 80 characters or less and notes must be 500 characters or less';
-  }
-
-  const duplicate = existingProducts.find((product) => (
-    product.id !== editingProductId && productIdentityKey(product) === productIdentityKey(form)
-  ));
-
-  if (duplicate) {
-    return 'This product is already added with the same category, cup size, cups per packet, and packets per carton';
-  }
-
-  return '';
-}
-
-function validateProductFields(form, existingProducts = [], editingProductId) {
-  const errors = {};
-
-  if (!form.name.trim()) {
-    errors.name = 'Product name is required';
-  } else if (form.name.length > 80) {
-    errors.name = 'Product name must be 80 characters or less';
-  }
-
-  if (!form.category.trim()) {
-    errors.category = 'Category is required';
-  }
-
-  if (!form.variety.trim()) {
-    errors.variety = 'Cup size ml is required';
-  } else if (!/^\d{1,4}$/.test(form.variety.trim())) {
-    errors.variety = 'Cup size ml must be a whole number';
-  }
-
-  if (!form.packagingSize.trim()) {
-    errors.packagingSize = 'Cups per packet is required';
-  } else if (!Number.isInteger(Number(form.packagingSize)) || Number(form.packagingSize) < 1) {
-    errors.packagingSize = 'Cups per packet must be a whole number greater than zero';
-  }
-
-  if (!Number.isInteger(Number(form.packetCountPerCarton)) || Number(form.packetCountPerCarton) < 1) {
-    errors.packetCountPerCarton = 'Packets per carton must be a whole number greater than zero';
-  }
-
-  if (!isPositiveMoney(form.rate, 4)) {
-    errors.rate = 'Base rate must be greater than zero and use at most 4 decimal places';
-  }
-
-  if (!Number.isFinite(Number(form.currentStock)) || Number(form.currentStock) < 0) {
-    errors.currentStock = 'Opening stock cannot be negative';
-  }
-
-  if (!Number.isFinite(Number(form.lowStockThreshold)) || Number(form.lowStockThreshold) < 0) {
-    errors.lowStockThreshold = 'Low-stock threshold cannot be negative';
-  }
-
-  if (form.notes.length > 500) {
-    errors.notes = 'Notes must be 500 characters or less';
-  }
-
-  const duplicate = existingProducts.find((item) => (
-    item.id !== editingProductId && productIdentityKey(item) === productIdentityKey(form)
-  ));
-
-  if (duplicate) {
-    errors.productIdentity = 'This product is already added with the same category, cup size, cups per packet, and packets per carton';
-  }
-
-  return errors;
 }
 
 function validateStockFields(form, currentStock = 0) {
@@ -243,26 +74,6 @@ function validateStockFields(form, currentStock = 0) {
   return errors;
 }
 
-function ProductCartonPricePreview({ form }) {
-  const packagingSize = Number(form.packagingSize || 0);
-  const rate = Number(form.rate || 0);
-  const packetsPerCarton = Number(form.packetCountPerCarton || 0);
-  const packetRate = form.rateMode === 'piece' ? packagingSize * rate : rate;
-  const cartonValue = packetRate * packetsPerCarton;
-  const formula = form.rateMode === 'piece'
-    ? `${packagingSize || 'cups/packet'} * ${formatRate(rate)} * ${packetsPerCarton || 'packets/carton'}`
-    : `${formatRate(rate)} * ${packetsPerCarton || 'packets/carton'}`;
-
-  return (
-    <div className="field-wide product-form-preview">
-      <span>Base Carton Price</span>
-      <strong>{formatNumber(cartonValue)}</strong>
-      <small>{formula}</small>
-      <small>Customer pricing can override this base rate during billing.</small>
-    </div>
-  );
-}
-
 function ProductForm({ product, onCancel, onSaved, products }) {
   const toast = useToast();
   const [form, setForm] = useState(() =>
@@ -270,12 +81,10 @@ function ProductForm({ product, onCancel, onSaved, products }) {
       ? {
           name: product.name,
           category: product.category,
-          variety: product.variety,
-          packagingSize: product.packagingSize,
-          unitLabel: product.unitLabel,
-          packetCountPerCarton: String(product.packetCountPerCarton || 1),
-          rateMode: product.rateMode || 'packet',
-          rate: String(product.rate || 0),
+          variety: product.variety || '',
+          unitLabel: product.unitLabel || 'pack',
+          rateMode: product.rateMode || 'piece',
+          rate: String(product.rate || ''),
           currentStock: String(product.currentStock || 0),
           lowStockThreshold: String(product.lowStockThreshold || 0),
           notes: product.notes || '',
@@ -285,6 +94,7 @@ function ProductForm({ product, onCancel, onSaved, products }) {
   const [touched, setTouched] = useState({});
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const isPlastics = form.category === 'plastics';
   const fieldErrors = useMemo(
     () => validateProductFields(form, products, product?.id),
     [form, product?.id, products]
@@ -294,10 +104,14 @@ function ProductForm({ product, onCancel, onSaved, products }) {
     const { name, value } = event.target;
     setTouched((current) => ({ ...current, [name]: true }));
     setError('');
-    setForm((current) => ({
-      ...current,
-      [name]: value,
-    }));
+    setForm((current) =>
+      name === 'category'
+        ? nextProductFormForCategory(current, value)
+        : {
+            ...current,
+            [name]: value,
+          }
+    );
   }
 
   function touchField(event) {
@@ -310,16 +124,14 @@ function ProductForm({ product, onCancel, onSaved, products }) {
       name: true,
       category: true,
       variety: true,
-      packagingSize: true,
-      packetCountPerCarton: true,
       rate: true,
       currentStock: true,
       lowStockThreshold: true,
       notes: true,
       productIdentity: true,
     });
-    const validationError = Object.values(fieldErrors)[0] || validateProductForm(form, products, product?.id);
-    setError(validationError);
+    const validationError = Object.values(fieldErrors)[0];
+    setError(validationError || '');
 
     if (validationError) {
       toast.warning(validationError);
@@ -331,8 +143,9 @@ function ProductForm({ product, onCancel, onSaved, products }) {
     try {
       const payload = {
         ...form,
+        variety: form.variety.trim(),
+        rateMode: 'piece',
         rate: Number(form.rate || 0),
-        packetCountPerCarton: Number(form.packetCountPerCarton || 1),
         currentStock: Number(form.currentStock || 0),
         lowStockThreshold: Number(form.lowStockThreshold || 0),
       };
@@ -358,168 +171,127 @@ function ProductForm({ product, onCancel, onSaved, products }) {
     <section className="form-panel" aria-labelledby="product-form-title">
       <div className="form-panel-header">
         <div>
-          <span>{product ? 'Edit product' : 'New cup product'}</span>
-          <h2 id="product-form-title">{product ? product.displayName : 'Add paper tea cup'}</h2>
+          <span>{product ? 'Edit product' : 'New product'}</span>
+          <h2 id="product-form-title">{product ? product.displayName : 'Add product'}</h2>
         </div>
-        <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form">
-          X
+        <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form" title="Close">
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
       <form className="customer-form" onSubmit={handleSubmit}>
         <div className="field-wide form-section-title">
           <span>Product identity</span>
-          <p>Choose the category and cup size, then enter the packet and carton counts used by the factory.</p>
+          <p>Choose the category, product name, and size (optional for plastics). Packet and carton counts are entered during billing.</p>
         </div>
 
-        <label>
-          Product Name
-          <input
-            maxLength="80"
-            name="name"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            value={form.name}
-            {...fieldProps(touchedError(fieldErrors, touched, 'name'), 'inventory-product-name-error')}
-          />
-          <FieldError id="inventory-product-name-error" message={touchedError(fieldErrors, touched, 'name')} />
-        </label>
+        <div className="form-row-3">
+          <label>
+            Category
+            <select
+              name="category"
+              onBlur={touchField}
+              onChange={updateField}
+              required
+              value={form.category}
+              {...fieldProps(touchedError(fieldErrors, touched, 'category'), 'inventory-product-category-error')}
+            >
+              {productCategoryOptions.map((option) => (
+                <option key={option} value={option}>
+                  {toTitleCase(option)}
+                </option>
+              ))}
+            </select>
+            <FieldError id="inventory-product-category-error" message={touchedError(fieldErrors, touched, 'category')} />
+          </label>
 
-        <label>
-          Category
-          <select
-            name="category"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            value={form.category}
-            {...fieldProps(touchedError(fieldErrors, touched, 'category'), 'inventory-product-category-error')}
-          >
-            {productCategoryOptions.map((option) => (
-              <option key={option} value={option}>
-                {toTitleCase(option)}
-              </option>
-            ))}
-          </select>
-          <FieldError id="inventory-product-category-error" message={touchedError(fieldErrors, touched, 'category')} />
-        </label>
+          <label>
+            Product Name
+            <input
+              maxLength="80"
+              name="name"
+              onBlur={touchField}
+              onChange={updateField}
+              placeholder={isPlastics ? 'Enter the plastic product name' : 'Enter the product name'}
+              required
+              value={form.name}
+              {...fieldProps(touchedError(fieldErrors, touched, 'name'), 'inventory-product-name-error')}
+            />
+            <FieldError id="inventory-product-name-error" message={touchedError(fieldErrors, touched, 'name')} />
+          </label>
 
-        <label>
-          Cup Size (ml)
-          <input
-            list="inventory-product-varieties"
-            name="variety"
-            onBlur={touchField}
-            onChange={updateField}
-            placeholder="Enter cup size"
-            required
-            value={form.variety}
-            {...fieldProps(touchedError(fieldErrors, touched, 'variety'), 'inventory-product-variety-error')}
-          />
-          <FieldError id="inventory-product-variety-error" message={touchedError(fieldErrors, touched, 'variety')} />
-        </label>
-
-        <label>
-          Cups per Packet
-          <input
-            min="1"
-            name="packagingSize"
-            onBlur={touchField}
-            onChange={updateField}
-            placeholder="Enter cups per packet"
-            required
-            step="1"
-            type="number"
-            value={form.packagingSize}
-            {...fieldProps(touchedError(fieldErrors, touched, 'packagingSize'), 'inventory-product-packaging-error')}
-          />
-          <FieldError id="inventory-product-packaging-error" message={touchedError(fieldErrors, touched, 'packagingSize')} />
-        </label>
+          <label>
+            {isPlastics ? 'Size (Optional)' : 'Cup Size (ml)'}
+            <input
+              autoComplete="off"
+              maxLength={isPlastics ? '30' : '4'}
+              name="variety"
+              onBlur={touchField}
+              onChange={updateField}
+              placeholder={isPlastics ? 'Enter the size (optional)' : 'Enter the cup size'}
+              required={!isPlastics}
+              value={form.variety}
+              {...fieldProps(touchedError(fieldErrors, touched, 'variety'), 'inventory-product-variety-error')}
+            />
+            <FieldError id="inventory-product-variety-error" message={touchedError(fieldErrors, touched, 'variety')} />
+          </label>
+        </div>
 
         <div className="field-wide form-section-title">
-          <span>Carton and base rate</span>
-          <p>Set the default product rate. Customer-specific rates are set from the customer profile and override this during billing.</p>
+          <span>Base rate (per piece) &amp; stock</span>
+          <p>Set the default per-piece rate and stock levels. Customer rates override this during billing.</p>
         </div>
 
-        <label>
-          Packets per Carton
-          <input
-            min="1"
-            name="packetCountPerCarton"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            step="1"
-            type="number"
-            value={form.packetCountPerCarton}
-            {...fieldProps(touchedError(fieldErrors, touched, 'packetCountPerCarton'), 'inventory-product-packets-error')}
-          />
-          <FieldError id="inventory-product-packets-error" message={touchedError(fieldErrors, touched, 'packetCountPerCarton')} />
-        </label>
+        <div className="form-row-3">
+          <label>
+            Base Rate (per piece)
+            <input
+              min="0.0001"
+              name="rate"
+              onBlur={touchField}
+              onChange={updateField}
+              placeholder="Enter the base rate per piece"
+              required
+              step="0.0001"
+              type="number"
+              value={form.rate}
+              {...fieldProps(touchedError(fieldErrors, touched, 'rate'), 'inventory-product-rate-error')}
+            />
+            <FieldError id="inventory-product-rate-error" message={touchedError(fieldErrors, touched, 'rate')} />
+          </label>
 
-        <label>
-          Base Rate Unit
-          <select name="rateMode" onBlur={touchField} onChange={updateField} value={form.rateMode}>
-            <option value="packet">Per packet</option>
-            <option value="piece">Per cup</option>
-          </select>
-        </label>
+          <label>
+            Opening Stock Cartons
+            <input
+              disabled={Boolean(product)}
+              min="0"
+              name="currentStock"
+              onBlur={touchField}
+              onChange={updateField}
+              step="0.01"
+              type="number"
+              value={form.currentStock}
+              {...fieldProps(touchedError(fieldErrors, touched, 'currentStock'), 'inventory-product-stock-error')}
+            />
+            <FieldError id="inventory-product-stock-error" message={touchedError(fieldErrors, touched, 'currentStock')} />
+          </label>
 
-        <label>
-          Base Rate
-          <input
-            min="0.0001"
-            name="rate"
-            onBlur={touchField}
-            onChange={updateField}
-            required
-            step="0.0001"
-            type="number"
-            value={form.rate}
-            {...fieldProps(touchedError(fieldErrors, touched, 'rate'), 'inventory-product-rate-error')}
-          />
-          <FieldError id="inventory-product-rate-error" message={touchedError(fieldErrors, touched, 'rate')} />
-        </label>
+          <label>
+            Low-Stock Threshold
+            <input
+              min="0"
+              name="lowStockThreshold"
+              onBlur={touchField}
+              onChange={updateField}
+              step="0.01"
+              type="number"
+              value={form.lowStockThreshold}
+              {...fieldProps(touchedError(fieldErrors, touched, 'lowStockThreshold'), 'inventory-product-threshold-error')}
+            />
+            <FieldError id="inventory-product-threshold-error" message={touchedError(fieldErrors, touched, 'lowStockThreshold')} />
+          </label>
+        </div>
 
-        <label>
-          Opening Stock Cartons
-          <input
-            disabled={Boolean(product)}
-            min="0"
-            name="currentStock"
-            onBlur={touchField}
-            onChange={updateField}
-            step="0.01"
-            type="number"
-            value={form.currentStock}
-            {...fieldProps(touchedError(fieldErrors, touched, 'currentStock'), 'inventory-product-stock-error')}
-          />
-          <FieldError id="inventory-product-stock-error" message={touchedError(fieldErrors, touched, 'currentStock')} />
-        </label>
-
-        <label>
-          Low-Stock Threshold
-          <input
-            min="0"
-            name="lowStockThreshold"
-            onBlur={touchField}
-            onChange={updateField}
-            step="0.01"
-            type="number"
-            value={form.lowStockThreshold}
-            {...fieldProps(touchedError(fieldErrors, touched, 'lowStockThreshold'), 'inventory-product-threshold-error')}
-          />
-          <FieldError id="inventory-product-threshold-error" message={touchedError(fieldErrors, touched, 'lowStockThreshold')} />
-        </label>
-
-        <ProductCartonPricePreview form={form} />
-
-        <datalist id="inventory-product-varieties">
-          {cupSizeMlOptions.map((option) => (
-            <option key={option} value={option} />
-          ))}
-        </datalist>
         <label className="field-wide">
           Notes
           <textarea
@@ -563,10 +335,14 @@ function StockInForm({ product, onCancel, onSaved }) {
     const { name, value } = event.target;
     setTouched((current) => ({ ...current, [name]: true }));
     setError('');
-    setForm((current) => ({
-      ...current,
-      [name]: value,
-    }));
+    setForm((current) =>
+      name === 'category'
+        ? nextProductFormForCategory(current, value)
+        : {
+            ...current,
+            [name]: value,
+          }
+    );
   }
 
   async function handleSubmit(event) {
@@ -622,8 +398,8 @@ function StockInForm({ product, onCancel, onSaved }) {
           <h2 id="stock-form-title">{product.displayName}</h2>
           <p className="table-subtext">Current stock: {formatNumber(product.currentStock)} cartons</p>
         </div>
-        <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form">
-          X
+        <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form" title="Close">
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
@@ -714,8 +490,8 @@ function ProductDetailWindow({ detail, isLoading, onClose, onEdit, onStockIn }) 
             <span className="detail-eyebrow">Product details</span>
             <h2>Loading product...</h2>
           </div>
-          <button className="secondary-button" type="button" onClick={onClose}>
-            Close
+          <button className="icon-button" type="button" onClick={onClose} aria-label="Close" title="Close">
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
         <p className="empty-copy">Loading product details and stock movement...</p>
@@ -732,14 +508,14 @@ function ProductDetailWindow({ detail, isLoading, onClose, onEdit, onStockIn }) 
             {product.isActive ? 'Active' : 'Inactive'}
           </span>
           <h2>{product.name}</h2>
-          <p>{product.categoryLabel} / {product.variety}ml</p>
+          <p>{product.categoryLabel}{product.variety ? ` / ${formatVarietyLabel(product.variety)}` : ''}</p>
         </div>
-        <button className="secondary-button" type="button" onClick={onClose}>
-          Close
+        <button className="icon-button" type="button" onClick={onClose} aria-label="Close" title="Close">
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="customer-ledger-summary">
+      <div className="customer-ledger-summary product-summary-3">
         <div>
           <span>Current stock</span>
           <strong className={product.isLowStock ? 'amount-due' : ''}>{formatNumber(product.currentStock)}</strong>
@@ -749,19 +525,9 @@ function ProductDetailWindow({ detail, isLoading, onClose, onEdit, onStockIn }) 
           <strong>{formatNumber(product.lowStockThreshold)}</strong>
         </div>
         <div>
-          <span>Cups / packet</span>
-          <strong>{product.packagingSize}</strong>
+          <span>Base rate (per piece)</span>
+          <strong>{formatRate(product.rate)}</strong>
         </div>
-        <div>
-          <span>Packets / carton</span>
-          <strong>{product.packetCountPerCarton}</strong>
-        </div>
-      </div>
-
-      <div className="product-pricing-panel">
-        <span>Pricing</span>
-        <strong>{product.name}</strong>
-        <p>{cartonFormula(product)} = {formatNumber(baseCartonPrice(product))}</p>
       </div>
 
       <div className="quick-actions">
@@ -966,9 +732,10 @@ function Inventory() {
       <header className="page-header">
         <div>
           <span>Stock / Inventory</span>
-          <h1>Paper tea cup products</h1>
+          <h1>Products</h1>
         </div>
-        <button type="button" onClick={openAddForm}>
+        <button className="btn-with-icon" type="button" onClick={openAddForm}>
+          <PackagePlus size={16} aria-hidden="true" />
           Add product
         </button>
       </header>
@@ -997,7 +764,7 @@ function Inventory() {
           Search products
           <input
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search products"
+            placeholder="Search products by name, category, or size"
             value={search}
           />
         </label>
@@ -1030,8 +797,8 @@ function Inventory() {
         <section className="workspace-panel customer-list-panel">
           <div className="table-header-row">
             <div>
-              <h2>Cup products</h2>
-              <p className="table-subtext">Scan packing, carton price, and stock condition from one row.</p>
+              <h2>Products</h2>
+              <p className="table-subtext">Scan category, size, base rate, and stock condition from one row.</p>
             </div>
             <span>{products.length} shown</span>
           </div>
@@ -1043,8 +810,8 @@ function Inventory() {
               <strong>{search ? 'No matching products' : 'No products yet'}</strong>
               <p>
                 {search
-                  ? 'Add this product if it is new, or try a different cup size, category, or packet count.'
-                  : 'Add paper tea cup products with the category, cup size, cups per packet, and carton packing used in your factory.'}
+                  ? 'Add this product if it is new, or try a different name, size, or category.'
+                  : 'Add paper cup or plastic products with their category, optional size, and base rate.'}
               </p>
               <button type="button" onClick={openAddForm}>
                 Add Product
@@ -1056,8 +823,8 @@ function Inventory() {
                 <thead>
                   <tr>
                     <th>Product</th>
-                    <th>Packing</th>
-                    <th>Base Carton</th>
+                    <th>Category &amp; Size</th>
+                    <th>Base Rate (per piece)</th>
                     <th>Stock</th>
                     <th>Status</th>
                     <th>Actions</th>
@@ -1071,19 +838,19 @@ function Inventory() {
                           <button className="table-link" type="button" onClick={() => openProductDetail(product)}>
                             {product.name}
                           </button>
-                          <span>{product.categoryLabel} / {product.variety}ml</span>
+                          <span>{product.categoryLabel}{product.variety ? ` / ${formatVarietyLabel(product.variety)}` : ''}</span>
                         </div>
                       </td>
-                      <td data-label="Packing">
+                      <td data-label="Category & Size">
                         <div className="spec-tags">
-                          <span>{product.packagingSize} cups / packet</span>
-                          <span>{product.packetCountPerCarton || 1} packets / carton</span>
+                          <span>{product.categoryLabel}</span>
+                          <span>{product.variety ? formatVarietyLabel(product.variety) : 'Fixed / No size'}</span>
                         </div>
                       </td>
-                      <td data-label="Base carton">
+                      <td data-label="Base rate (per piece)">
                         <div className="carton-price-cell">
-                          <strong>{formatNumber(baseCartonPrice(product))}</strong>
-                          <span>{cartonFormula(product)}</span>
+                          <strong>{formatRate(product.rate)}</strong>
+                          <span>per piece</span>
                         </div>
                       </td>
                       <td data-label="Stock">
@@ -1104,15 +871,33 @@ function Inventory() {
                       </td>
                       <td data-label="Actions">
                         <div className="row-actions">
-                          <button type="button" onClick={() => openStockForm(product)}>
-                            Adjust
+                          <button
+                            className="action-icon-btn"
+                            type="button"
+                            onClick={() => openStockForm(product)}
+                            aria-label="Adjust"
+                            title="Adjust stock"
+                          >
+                            <SlidersHorizontal size={15} aria-hidden="true" />
                           </button>
-                          <button type="button" onClick={() => openEditForm(product)}>
-                            Edit
+                          <button
+                            className="action-icon-btn secondary-button"
+                            type="button"
+                            onClick={() => openEditForm(product)}
+                            aria-label="Edit"
+                            title="Edit product"
+                          >
+                            <Pencil size={15} aria-hidden="true" />
                           </button>
                           {product.isActive ? (
-                            <button className="danger-button" type="button" onClick={() => setDeactivateProduct(product)}>
-                              Deactivate
+                            <button
+                              className="action-icon-btn danger-button"
+                              type="button"
+                              onClick={() => setDeactivateProduct(product)}
+                              aria-label="Deactivate"
+                              title="Deactivate product"
+                            >
+                              <ArchiveX size={15} aria-hidden="true" />
                             </button>
                           ) : null}
                         </div>

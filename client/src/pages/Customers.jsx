@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Eye, Pencil, UserPlus, UserX, X } from 'lucide-react';
 import { billApi, customerApi, paymentApi, productApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
@@ -9,6 +10,7 @@ import {
   isValidIndianPhone,
   normalizePhone,
 } from '../utils/validation.js';
+import { formatVarietyLabel, toTitleCase } from '../utils/productHelpers.js';
 
 const emptyForm = {
   name: '',
@@ -54,15 +56,7 @@ function billLedgerStatus(bill) {
   return bill.status;
 }
 
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
-
-function validateCustomerFields(form, cupSizesByCategory) {
+function validateCustomerFields(form, cupSizesByCategory, productsById) {
   const errors = {};
 
   if (!form.name.trim()) {
@@ -91,7 +85,7 @@ function validateCustomerFields(form, cupSizesByCategory) {
 
   const rateKeys = [];
   (form.rateOverrides || []).forEach((rateOverride, index) => {
-    if (!rateOverride.category && !rateOverride.variety && !rateOverride.rate) {
+    if (!rateOverride.category && !rateOverride.variety && !rateOverride.product && !rateOverride.rate) {
       return;
     }
 
@@ -99,20 +93,35 @@ function validateCustomerFields(form, cupSizesByCategory) {
       errors[`rateOverrides.${index}.category`] = 'Select product category';
     }
 
-    if (!rateOverride.variety) {
-      errors[`rateOverrides.${index}.variety`] = 'Select cup size';
-    } else if (!cupSizesByCategory.get(rateOverride.category)?.has(rateOverride.variety)) {
-      errors[`rateOverrides.${index}.variety`] = 'Choose a cup size already added in products';
+    const isPlastics = rateOverride.category === 'plastics';
+    if (isPlastics) {
+      if (!rateOverride.product) {
+        errors[`rateOverrides.${index}.product`] = 'Select plastic product';
+      } else if (!productsById.has(rateOverride.product)) {
+        errors[`rateOverrides.${index}.product`] = 'Choose an active product from inventory';
+      }
+    } else {
+      if (!rateOverride.variety) {
+        errors[`rateOverrides.${index}.variety`] = 'Select cup size';
+      } else if (!cupSizesByCategory.get(rateOverride.category)?.has(rateOverride.variety)) {
+        errors[`rateOverrides.${index}.variety`] = 'Choose a cup size already added in products';
+      }
     }
 
     if (!isPositiveMoney(rateOverride.rate)) {
       errors[`rateOverrides.${index}.rate`] = 'Rate must be greater than zero and use at most 2 decimals';
     }
 
-    if (rateOverride.category && rateOverride.variety) {
-      const key = `${rateOverride.category.toLowerCase()}|${String(rateOverride.variety).toLowerCase()}`;
+    const key = isPlastics
+      ? rateOverride.product
+      : rateOverride.category && rateOverride.variety
+        ? `${rateOverride.category.toLowerCase()}|${String(rateOverride.variety).toLowerCase()}`
+        : '';
+
+    if (key) {
       if (rateKeys.includes(key)) {
-        errors[`rateOverrides.${index}.variety`] = 'Duplicate category and cup size rate';
+        errors[`rateOverrides.${index}.${isPlastics ? 'product' : 'variety'}`] =
+          'Duplicate decided rate for this item';
       }
       rateKeys.push(key);
     }
@@ -149,6 +158,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
         openingDue: String(customer.openingDue || 0),
         notes: customer.notes || '',
         rateOverrides: (customer.rateOverrides || []).map((rateOverride) => ({
+          product: rateOverride.product || '',
           category: rateOverride.category || '',
           variety: rateOverride.variety || '',
           rate: String(rateOverride.rate || 0),
@@ -164,6 +174,25 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
     () => Array.from(new Set(products.map((product) => product.category).filter(Boolean))).sort(),
     [products]
   );
+  const productsById = useMemo(
+    () => new Map(products.map((product) => [product.id, product])),
+    [products]
+  );
+  const productsByCategory = useMemo(() => {
+    const grouped = new Map();
+
+    products.forEach((product) => {
+      if (!product.category) {
+        return;
+      }
+
+      const list = grouped.get(product.category) || [];
+      list.push(product);
+      grouped.set(product.category, list);
+    });
+
+    return grouped;
+  }, [products]);
   const cupSizesByCategory = useMemo(() => {
     const grouped = new Map();
 
@@ -180,8 +209,8 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
     return grouped;
   }, [products]);
   const fieldErrors = useMemo(
-    () => validateCustomerFields(form, cupSizesByCategory),
-    [cupSizesByCategory, form]
+    () => validateCustomerFields(form, cupSizesByCategory, productsById),
+    [cupSizesByCategory, form, productsById]
   );
 
   function updateField(event) {
@@ -199,13 +228,16 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
   }
 
   function addRateOverride() {
+    const defaultCategory = categoryOptions[0] || '';
+    const isPlastics = defaultCategory === 'plastics';
     setForm((current) => ({
       ...current,
       rateOverrides: [
         ...(current.rateOverrides || []),
         {
-          category: categoryOptions[0] || '',
-          variety: Array.from(cupSizesByCategory.get(categoryOptions[0]) || [])[0] || '',
+          product: isPlastics ? productsByCategory.get(defaultCategory)?.[0]?.id || '' : '',
+          category: defaultCategory,
+          variety: isPlastics ? '' : Array.from(cupSizesByCategory.get(defaultCategory) || [])[0] || '',
           rate: '',
           rateMode: 'piece',
         },
@@ -223,7 +255,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
           ? {
             ...rateOverride,
             [field]: value,
-            ...(field === 'category' ? { variety: '' } : {}),
+            ...(field === 'category' ? { variety: '', product: '' } : {}),
           }
           : rateOverride
       ),
@@ -248,6 +280,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
       ...Object.fromEntries((form.rateOverrides || []).flatMap((_rateOverride, index) => [
         [`rateOverrides.${index}.category`, true],
         [`rateOverrides.${index}.variety`, true],
+        [`rateOverrides.${index}.product`, true],
         [`rateOverrides.${index}.rate`, true],
       ])),
     });
@@ -295,19 +328,24 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
         return;
       }
 
-      const rateKeys = (form.rateOverrides || [])
-        .filter((rateOverride) => rateOverride.category && rateOverride.variety)
-        .map((rateOverride) => `${rateOverride.category.toLowerCase()}|${String(rateOverride.variety).toLowerCase()}`);
-      const invalidRate = (form.rateOverrides || []).find((rateOverride) => {
-        if (!rateOverride.category || !rateOverride.variety) {
-          return false;
-        }
-
-        return !cupSizesByCategory.get(rateOverride.category)?.has(rateOverride.variety);
-      });
+      const activeOverrides = (form.rateOverrides || []).filter((rateOverride) =>
+        rateOverride.category === 'plastics'
+          ? Boolean(rateOverride.product)
+          : Boolean(rateOverride.category && rateOverride.variety)
+      );
+      const rateKeys = activeOverrides.map((rateOverride) =>
+        rateOverride.category === 'plastics'
+          ? rateOverride.product
+          : `${rateOverride.category.toLowerCase()}|${String(rateOverride.variety).toLowerCase()}`
+      );
+      const invalidRate = activeOverrides.find((rateOverride) =>
+        rateOverride.category === 'plastics'
+          ? !productsById.has(rateOverride.product)
+          : !cupSizesByCategory.get(rateOverride.category)?.has(rateOverride.variety)
+      );
 
       if (invalidRate) {
-        const message = 'Customer pricing can only use category and cup size combinations already added in products';
+        const message = 'Customer pricing can only use products or category sizes already added in inventory';
         setError(message);
         toast.warning(message);
         setIsSaving(false);
@@ -315,16 +353,14 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
       }
 
       if (new Set(rateKeys).size !== rateKeys.length) {
-        const message = 'A category and cup size can have only one decided rate for this customer';
+        const message = 'Each product or category size can have only one decided rate for this customer';
         setError(message);
         toast.warning(message);
         setIsSaving(false);
         return;
       }
 
-      const invalidAmount = (form.rateOverrides || []).find(
-        (rateOverride) => rateOverride.category && rateOverride.variety && !isPositiveMoney(rateOverride.rate)
-      );
+      const invalidAmount = activeOverrides.find((rateOverride) => !isPositiveMoney(rateOverride.rate));
 
       if (invalidAmount) {
         const message = 'Customer rate must be greater than zero and use at most 2 decimal places';
@@ -338,14 +374,13 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
         ...form,
         phone: normalizePhone(form.phone),
         openingDue: Number(form.openingDue || 0),
-        rateOverrides: (form.rateOverrides || [])
-          .filter((rateOverride) => rateOverride.category && rateOverride.variety)
-          .map((rateOverride) => ({
-            category: rateOverride.category,
-            variety: rateOverride.variety,
-            rate: Number(rateOverride.rate || 0),
-            rateMode: rateOverride.rateMode || 'piece',
-          })),
+        rateOverrides: activeOverrides.map((rateOverride) => ({
+          product: rateOverride.category === 'plastics' ? rateOverride.product : undefined,
+          category: rateOverride.category,
+          variety: rateOverride.category === 'plastics' ? '' : rateOverride.variety,
+          rate: Number(rateOverride.rate || 0),
+          rateMode: rateOverride.rateMode || 'piece',
+        })),
       };
 
       if (customer) {
@@ -372,8 +407,8 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
           <span>{customer ? 'Edit Customer' : 'New Customer'}</span>
           <h2 id="customer-form-title">{customer ? customer.name : 'Add Customer Ledger'}</h2>
         </div>
-        <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form">
-          X
+        <button className="icon-button" type="button" onClick={onCancel} aria-label="Close form" title="Close">
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
@@ -390,7 +425,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
             name="name"
             onBlur={touchField}
             onChange={updateField}
-            placeholder="Enter customer name"
+            placeholder="Enter the customer name"
             required
             value={form.name}
             {...fieldProps(touchedError(fieldErrors, touched, 'name'), 'customer-name-error')}
@@ -407,7 +442,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
             onBlur={touchField}
             onChange={updateField}
             pattern="(?:91)?[6-9][0-9]{9}"
-            placeholder="Enter phone number"
+            placeholder="Enter the phone number"
             required
             value={form.phone}
             {...fieldProps(touchedError(fieldErrors, touched, 'phone'), 'customer-phone-error')}
@@ -468,26 +503,47 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
                     <FieldError id={`customer-rate-${index}-category-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.category`)} />
                   </label>
 
-                  <label>
-                    Cup Size (ml)
-                    <select
-                      onBlur={() => setTouched((current) => ({ ...current, [`rateOverrides.${index}.variety`]: true }))}
-                      onChange={(event) => updateRateOverride(index, 'variety', event.target.value)}
-                      required
-                      value={rateOverride.variety}
-                      {...fieldProps(touchedError(fieldErrors, touched, `rateOverrides.${index}.variety`), `customer-rate-${index}-variety-error`)}
-                    >
-                      <option value="">Select the cup size</option>
-                      {Array.from(cupSizesByCategory.get(rateOverride.category) || [])
-                        .sort((a, b) => Number(a) - Number(b))
-                        .map((cupSize) => (
-                          <option key={cupSize} value={cupSize}>
-                            {cupSize}ml
+                  {rateOverride.category === 'plastics' ? (
+                    <label>
+                      Plastic Product
+                      <select
+                        onBlur={() => setTouched((current) => ({ ...current, [`rateOverrides.${index}.product`]: true }))}
+                        onChange={(event) => updateRateOverride(index, 'product', event.target.value)}
+                        required
+                        value={rateOverride.product || ''}
+                        {...fieldProps(touchedError(fieldErrors, touched, `rateOverrides.${index}.product`), `customer-rate-${index}-product-error`)}
+                      >
+                        <option value="">Select plastic product</option>
+                        {(productsByCategory.get('plastics') || []).map((plasticProduct) => (
+                          <option key={plasticProduct.id} value={plasticProduct.id}>
+                            {plasticProduct.name}{plasticProduct.variety ? ` (${formatVarietyLabel(plasticProduct.variety)})` : ''}
                           </option>
                         ))}
-                    </select>
-                    <FieldError id={`customer-rate-${index}-variety-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.variety`)} />
-                  </label>
+                      </select>
+                      <FieldError id={`customer-rate-${index}-product-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.product`)} />
+                    </label>
+                  ) : (
+                    <label>
+                      Cup Size (ml)
+                      <select
+                        onBlur={() => setTouched((current) => ({ ...current, [`rateOverrides.${index}.variety`]: true }))}
+                        onChange={(event) => updateRateOverride(index, 'variety', event.target.value)}
+                        required
+                        value={rateOverride.variety}
+                        {...fieldProps(touchedError(fieldErrors, touched, `rateOverrides.${index}.variety`), `customer-rate-${index}-variety-error`)}
+                      >
+                        <option value="">Select the cup size</option>
+                        {Array.from(cupSizesByCategory.get(rateOverride.category) || [])
+                          .sort((a, b) => Number(a) - Number(b))
+                          .map((cupSize) => (
+                            <option key={cupSize} value={cupSize}>
+                              {cupSize}ml
+                            </option>
+                          ))}
+                      </select>
+                      <FieldError id={`customer-rate-${index}-variety-error`} message={touchedError(fieldErrors, touched, `rateOverrides.${index}.variety`)} />
+                    </label>
+                  )}
 
                   <label>
                     Rate Unit
@@ -495,7 +551,7 @@ function CustomerForm({ customer, onCancel, onSaved, products }) {
                       onChange={(event) => updateRateOverride(index, 'rateMode', event.target.value)}
                       value={rateOverride.rateMode || 'piece'}
                     >
-                      <option value="piece">Per cup</option>
+                      <option value="piece">Per piece / cup</option>
                       <option value="packet">Per packet</option>
                     </select>
                   </label>
@@ -703,8 +759,8 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
           <h2>{customer.name}</h2>
           <p>{customer.phone}</p>
         </div>
-        <button className="secondary-button" type="button" onClick={onClose}>
-          Clear
+        <button className="icon-button" type="button" onClick={onClose} aria-label="Close" title="Close">
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
@@ -777,10 +833,13 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
         <strong>Decided customer rates</strong>
         {customer.rateOverrides?.length ? (
           <div className="movement-list">
-            {customer.rateOverrides.map((rateOverride) => (
-              <div className="movement-item" key={`${rateOverride.category}-${rateOverride.variety}`}>
-                <strong>{rateOverride.categoryLabelSnapshot || toTitleCase(rateOverride.category)} / {rateOverride.variety}ml</strong>
-                <span>{formatMoney(rateOverride.rate)} / {rateOverride.rateMode === 'piece' ? 'cup' : 'packet'}</span>
+            {customer.rateOverrides.map((rateOverride, index) => (
+              <div className="movement-item" key={rateOverride.product || `${rateOverride.category}-${rateOverride.variety}-${index}`}>
+                <strong>
+                  {rateOverride.productNameSnapshot
+                    || `${rateOverride.categoryLabelSnapshot || toTitleCase(rateOverride.category)}${rateOverride.variety ? ` / ${formatVarietyLabel(rateOverride.variety)}` : ''}`}
+                </strong>
+                <span>{formatMoney(rateOverride.rate)} / {rateOverride.rateMode === 'piece' ? 'piece' : 'packet'}</span>
               </div>
             ))}
           </div>
@@ -1105,7 +1164,8 @@ function Customers() {
           <span>Customers</span>
           <h1>Customer ledger base</h1>
         </div>
-        <button type="button" onClick={openAddForm}>
+        <button className="btn-with-icon" type="button" onClick={openAddForm}>
+          <UserPlus size={16} aria-hidden="true" />
           Add customer
         </button>
       </header>
@@ -1115,7 +1175,7 @@ function Customers() {
           Search customers
           <input
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search customers"
+            placeholder="Search customers by name or phone"
             value={search}
           />
         </label>
@@ -1195,19 +1255,33 @@ function Customers() {
                       ) : null}
                       <td data-label="Actions">
                         <div className="row-actions">
-                          <button type="button" onClick={() => setSelectedCustomer(customer)}>
-                            View
+                          <button
+                            className="action-icon-btn"
+                            type="button"
+                            onClick={() => setSelectedCustomer(customer)}
+                            aria-label="View"
+                            title="View customer ledger"
+                          >
+                            <Eye size={16} aria-hidden="true" />
                           </button>
-                          <button type="button" onClick={() => openEditForm(customer)}>
-                            Edit
+                          <button
+                            className="action-icon-btn secondary-button"
+                            type="button"
+                            onClick={() => openEditForm(customer)}
+                            aria-label="Edit"
+                            title="Edit customer"
+                          >
+                            <Pencil size={15} aria-hidden="true" />
                           </button>
                           {customer.isActive ? (
                             <button
-                              className="danger-button"
+                              className="action-icon-btn danger-button"
                               type="button"
                               onClick={() => setDeactivateCustomer(customer)}
+                              aria-label="Deactivate"
+                              title="Deactivate customer"
                             >
-                              Deactivate
+                              <UserX size={15} aria-hidden="true" />
                             </button>
                           ) : null}
                         </div>

@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { Save } from 'lucide-react';
 import { settingsApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import {
-  isValidGstin,
   isValidHttpUrl,
   isValidIndianPhone,
   normalizePhone,
@@ -13,7 +13,6 @@ const emptySettings = {
   companyName: '',
   address: '',
   phone: '',
-  gstNumber: '',
   logoUrl: '',
   footerNote: '',
   defaultTax: '0',
@@ -32,10 +31,6 @@ function validateSettingsFields(form) {
 
   if (form.phone && !isValidIndianPhone(form.phone)) {
     errors.phone = 'Phone number must be a valid Indian mobile number';
-  }
-
-  if (!isValidGstin(form.gstNumber)) {
-    errors.gstNumber = 'GST number must be a valid GSTIN';
   }
 
   if (form.billTitle.length > 80) {
@@ -78,7 +73,6 @@ function Settings() {
           companyName: response.settings.companyName || '',
           address: response.settings.address || '',
           phone: response.settings.phone || '',
-          gstNumber: response.settings.gstNumber || '',
           logoUrl: response.settings.logoUrl || '',
           footerNote: response.settings.footerNote || '',
           defaultTax: String(response.settings.defaultTax || 0),
@@ -117,7 +111,6 @@ function Settings() {
     setTouched({
       companyName: true,
       phone: true,
-      gstNumber: true,
       billTitle: true,
       logoUrl: true,
       address: true,
@@ -152,14 +145,6 @@ function Settings() {
         return;
       }
 
-      if (!isValidGstin(form.gstNumber)) {
-        const message = 'GST number must be a valid GSTIN';
-        setError(message);
-        toast.warning(message);
-        setIsSaving(false);
-        return;
-      }
-
       if (!isValidHttpUrl(form.logoUrl)) {
         const message = 'Logo URL must be a valid http or https URL';
         setError(message);
@@ -187,7 +172,6 @@ function Settings() {
         companyName: response.settings.companyName || '',
         address: response.settings.address || '',
         phone: response.settings.phone || '',
-        gstNumber: response.settings.gstNumber || '',
         logoUrl: response.settings.logoUrl || '',
         footerNote: response.settings.footerNote || '',
         defaultTax: '0',
@@ -247,25 +231,11 @@ function Settings() {
                 onBlur={touchField}
                 onChange={updateField}
                 pattern="(?:91)?[6-9][0-9]{9}"
-                placeholder="Enter factory phone number"
+                placeholder="Enter the factory phone number"
                 value={form.phone}
                 {...fieldProps(touchedError(fieldErrors, touched, 'phone'), 'settings-phone-error')}
               />
               <FieldError id="settings-phone-error" message={touchedError(fieldErrors, touched, 'phone')} />
-            </label>
-
-            <label>
-              GST Number
-              <input
-                maxLength="15"
-                name="gstNumber"
-                onBlur={touchField}
-                onChange={updateField}
-                placeholder="Enter GST number"
-                value={form.gstNumber}
-                {...fieldProps(touchedError(fieldErrors, touched, 'gstNumber'), 'settings-gst-error')}
-              />
-              <FieldError id="settings-gst-error" message={touchedError(fieldErrors, touched, 'gstNumber')} />
             </label>
 
             <label>
@@ -290,7 +260,7 @@ function Settings() {
                 name="logoUrl"
                 onBlur={touchField}
                 onChange={updateField}
-                placeholder="Enter logo URL"
+                placeholder="Enter the logo URL"
                 value={form.logoUrl}
                 {...fieldProps(touchedError(fieldErrors, touched, 'logoUrl'), 'settings-logo-url-error')}
               />
@@ -326,7 +296,8 @@ function Settings() {
             </label>
 
             <div className="form-actions field-wide">
-              <button disabled={isSaving} type="submit">
+              <button className="btn-with-icon" disabled={isSaving} type="submit">
+                <Save size={16} aria-hidden="true" />
                 {isSaving ? 'Saving...' : 'Save settings'}
               </button>
             </div>
@@ -353,7 +324,6 @@ function Settings() {
                 <span>Company</span>
                 <strong>{form.phone || 'Phone not set'}</strong>
                 <p>{form.address || 'Address not set'}</p>
-                {form.gstNumber ? <p>GST: {form.gstNumber}</p> : null}
               </div>
 
 

@@ -18,11 +18,6 @@ const settingsSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
-    gstNumber: {
-      type: String,
-      trim: true,
-      default: '',
-    },
     logoUrl: {
       type: String,
       trim: true,

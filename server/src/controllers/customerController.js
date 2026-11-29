@@ -2,6 +2,7 @@ const Customer = require('../models/Customer');
 const Bill = require('../models/Bill');
 const Payment = require('../models/Payment');
 const { Product, rateModes } = require('../models/Product');
+const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const {
   normalizePhone,
   normalizeSearch,
@@ -15,17 +16,8 @@ function parseAmount(value, fieldName) {
   return parseMoney(value, fieldName);
 }
 
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
-
 function productDisplayName(product) {
-  const categoryLabel = toTitleCase(product.category);
-  return `${product.name} ${categoryLabel} ${product.variety}ml - ${product.packagingSize} cups/packet - ${product.packetCountPerCarton} packets/carton`;
+  return formatProductDisplayName(product);
 }
 
 function serializeCustomer(customer, summary = {}) {
@@ -61,7 +53,7 @@ async function buildRateOverrides(rawRateOverrides) {
     .map((row) => ({
       product: optionalObjectId(row.product, 'Product id'),
       category: normalizeText(row.category, 40, 'Product category').toLowerCase(),
-      variety: normalizeText(row.variety, 10, 'Cup size ml'),
+      variety: normalizeText(row.variety, 30, 'Size'),
       rate: parseAmount(row.rate, 'Customer product rate'),
       rateMode: rateModes.includes(String(row.rateMode || 'piece').trim().toLowerCase())
         ? String(row.rateMode || 'piece').trim().toLowerCase()
@@ -78,7 +70,7 @@ async function buildRateOverrides(rawRateOverrides) {
 
   const rateKeys = cleanRows.map((row) => row.product || `${row.category}|${row.variety.toLowerCase()}`);
   if (new Set(rateKeys).size !== rateKeys.length) {
-    const error = new Error('A category and cup size can have only one decided rate for a customer');
+    const error = new Error('A product or category size can have only one decided rate for a customer');
     error.statusCode = 400;
     throw error;
   }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Download, Printer } from 'lucide-react';
 import { reportApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
@@ -150,13 +151,14 @@ function Reports() {
           <h1>Factory reports</h1>
         </div>
         <div className="report-actions">
-          <button className="secondary-button" type="button" onClick={() => {
+          <button className="secondary-button btn-with-icon" type="button" onClick={() => {
             toast.info('Opening print dialog for this report.');
             window.print();
           }}>
+            <Printer size={16} aria-hidden="true" />
             Print / PDF
           </button>
-          <button type="button" onClick={() => {
+          <button className="btn-with-icon" type="button" onClick={() => {
             if (!report.rows.length) {
               toast.warning('No report rows available to export.');
               return;
@@ -165,6 +167,7 @@ function Reports() {
             downloadCsv(csvName, report.rows);
             toast.success('CSV export started.');
           }}>
+            <Download size={16} aria-hidden="true" />
             Export CSV
           </button>
         </div>

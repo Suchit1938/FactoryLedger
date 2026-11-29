@@ -19,13 +19,13 @@ const billItemSchema = new mongoose.Schema(
     },
     varietySnapshot: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     unitSnapshot: {
       type: String,
-      required: true,
       trim: true,
+      default: '',
     },
     rateSnapshot: {
       type: Number,
@@ -77,11 +77,6 @@ const billCompanySnapshotSchema = new mongoose.Schema(
       default: '',
     },
     phone: {
-      type: String,
-      trim: true,
-      default: '',
-    },
-    gstNumber: {
       type: String,
       trim: true,
       default: '',

@@ -5,11 +5,13 @@ const Customer = require('../models/Customer');
 const { Product, rateModes } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
 const { getOrCreateSettings } = require('./settingsController');
+const { formatProductDisplayName } = require('../utils/productDisplay');
 const {
   normalizeSearch,
   normalizeText,
   optionalObjectId,
   parseMoney,
+  parsePositiveInteger,
   requireObjectId,
 } = require('../utils/validation');
 
@@ -53,28 +55,22 @@ function dateRangeQuery(from, to) {
   return Object.keys(range).length ? range : null;
 }
 
-function toTitleCase(value) {
-  return String(value || '')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(' ');
-}
-
 function productDisplayName(product) {
-  const categoryLabel = toTitleCase(product.category);
-  return `${product.name} ${categoryLabel} ${product.variety}ml - ${product.packagingSize} cups/packet - ${product.packetCountPerCarton} packets/carton`;
+  return formatProductDisplayName(product);
 }
 
 function customerRateForProduct(customer, product) {
   const exactRateOverride = (customer.rateOverrides || []).find(
     (item) => item.product?.toString?.() === product._id.toString()
   );
-  const categorySizeRateOverride = (customer.rateOverrides || []).find(
-    (item) =>
-      String(item.category || '').toLowerCase() === String(product.category || '').toLowerCase() &&
-      String(item.variety || '').toLowerCase() === String(product.variety || '').toLowerCase()
-  );
+  const categorySizeRateOverride = product.variety
+    ? (customer.rateOverrides || []).find(
+        (item) =>
+          !item.product &&
+          String(item.category || '').toLowerCase() === String(product.category || '').toLowerCase() &&
+          String(item.variety || '').toLowerCase() === String(product.variety || '').toLowerCase()
+      )
+    : null;
   const rateOverride = exactRateOverride || categorySizeRateOverride;
 
   return {
@@ -83,11 +79,9 @@ function customerRateForProduct(customer, product) {
   };
 }
 
-function packetRateFromPricing(product, pricing) {
-  const packagingSize = Number(product.packagingSize || 0);
-
+function packetRateFromPricing(packagingSize, pricing) {
   if (pricing.rateMode === 'piece') {
-    return roundMoney(packagingSize * pricing.rate);
+    return roundMoney(Number(packagingSize || 0) * pricing.rate);
   }
 
   return pricing.rate;
@@ -249,8 +243,26 @@ async function createBill(req, res, next) {
           rate: rawItem.rate === undefined ? defaultPricing.rate : parsePositiveNumber(rawItem.rate, 'Rate'),
           rateMode: rateModes.includes(submittedRateMode) ? submittedRateMode : defaultPricing.rateMode,
         };
-        const packetCountPerCarton = Number(product.packetCountPerCarton || 1);
-        const effectivePacketRate = packetRateFromPricing(product, pricing);
+        const rawPackagingSize = rawItem.packagingSize ?? rawItem.cupsPerPacket;
+        const hasPackagingSize =
+          rawPackagingSize !== undefined && rawPackagingSize !== null && String(rawPackagingSize).trim() !== '';
+        const packagingSize =
+          pricing.rateMode === 'piece'
+            ? parsePositiveInteger(
+                hasPackagingSize ? rawPackagingSize : product.packagingSize,
+                'Pieces per packet'
+              )
+            : hasPackagingSize
+              ? parsePositiveInteger(rawPackagingSize, 'Pieces per packet')
+              : 0;
+        const rawPacketCount = rawItem.packetCountPerCarton ?? rawItem.packetsPerCarton;
+        const hasPacketCount =
+          rawPacketCount !== undefined && rawPacketCount !== null && String(rawPacketCount).trim() !== '';
+        const packetCountPerCarton = parsePositiveInteger(
+          hasPacketCount ? rawPacketCount : product.packetCountPerCarton || 1,
+          'Packets per carton'
+        );
+        const effectivePacketRate = packetRateFromPricing(packagingSize, pricing);
         const lineTotal = roundMoney(effectivePacketRate * packetCountPerCarton * quantity);
         subtotal = roundMoney(subtotal + lineTotal);
         const previousStock = product.currentStock;
@@ -263,8 +275,8 @@ async function createBill(req, res, next) {
           product: product._id,
           productNameSnapshot: productDisplayName(product),
           categorySnapshot: product.category,
-          varietySnapshot: product.variety,
-          unitSnapshot: `${product.packagingSize} cups`,
+          varietySnapshot: product.variety || '',
+          unitSnapshot: packagingSize > 0 ? `${packagingSize} pcs` : 'packet',
           rateSnapshot: pricing.rate,
           rateModeSnapshot: pricing.rateMode,
           packetCountPerCartonSnapshot: packetCountPerCarton,
@@ -313,7 +325,6 @@ async function createBill(req, res, next) {
               companyName: settings.companyName,
               address: settings.address,
               phone: settings.phone,
-              gstNumber: settings.gstNumber,
               logoUrl: settings.logoUrl,
               footerNote: settings.footerNote,
               billTitle: settings.billTitle,
@@ -335,7 +346,7 @@ async function createBill(req, res, next) {
 
       await StockMovement.create(
         movementPayloads.map((movement) => ({ ...movement, bill: bill._id })),
-        { session }
+        { session, ordered: true }
       );
 
       customer.currentDue = roundMoney(customer.currentDue + dueAmount);
