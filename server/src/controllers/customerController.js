@@ -4,8 +4,12 @@ const Payment = require('../models/Payment');
 const { Product, rateModes } = require('../models/Product');
 const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const {
+  buildPartyListQuery,
+  ensureUniquePartyPhone,
+  summarizePartyActivity,
+} = require('../utils/controllerHelpers');
+const {
   normalizePhone,
-  normalizeSearch,
   normalizeText,
   optionalObjectId,
   parseMoney,
@@ -36,7 +40,7 @@ function serializeCustomer(customer, summary = {}) {
       categoryLabelSnapshot: rateOverride.categoryLabelSnapshot,
       variety: rateOverride.variety,
       rate: rateOverride.rate,
-      rateMode: rateOverride.rateMode || 'packet',
+      rateMode: rateOverride.rateMode || 'piece',
     })),
     isActive: customer.isActive,
     totalBills: summary.totalBills || 0,
@@ -50,23 +54,22 @@ function serializeCustomer(customer, summary = {}) {
 async function buildRateOverrides(rawRateOverrides) {
   const rows = Array.isArray(rawRateOverrides) ? rawRateOverrides : [];
   const cleanRows = rows
-    .map((row) => ({
-      product: optionalObjectId(row.product, 'Product id'),
-      category: normalizeText(row.category, 40, 'Product category').toLowerCase(),
-      variety: normalizeText(row.variety, 30, 'Size'),
-      rate: parseAmount(row.rate, 'Customer product rate'),
-      rateMode: rateModes.includes(String(row.rateMode || 'piece').trim().toLowerCase())
-        ? String(row.rateMode || 'piece').trim().toLowerCase()
-        : 'piece',
-    }))
-    .filter((row) => row.product || (row.category && row.variety));
+    .map((row) => {
+      const normalizedMode = String(row.rateMode || 'piece').trim().toLowerCase();
+      const rateMode = rateModes.includes(normalizedMode) ? normalizedMode : 'piece';
 
-  const invalidRate = cleanRows.find((row) => row.rate <= 0);
-  if (invalidRate) {
-    const error = new Error('Customer rate must be greater than zero');
-    error.statusCode = 400;
-    throw error;
-  }
+      return {
+        product: optionalObjectId(row.product, 'Product id'),
+        category: normalizeText(row.category, 40, 'Product category').toLowerCase(),
+        variety: normalizeText(row.variety, 30, 'Size'),
+        rate: parseMoney(row.rate, 'Customer rate', {
+          positive: true,
+          decimals: rateMode === 'piece' ? 4 : 2,
+        }),
+        rateMode,
+      };
+    })
+    .filter((row) => row.product || (row.category && row.variety));
 
   const rateKeys = cleanRows.map((row) => row.product || `${row.category}|${row.variety.toLowerCase()}`);
   if (new Set(rateKeys).size !== rateKeys.length) {
@@ -143,10 +146,9 @@ async function buildCustomerPayload(body, userId, existingCustomer) {
     throw error;
   }
 
-  const openingDue =
-    existingCustomer && body.openingDue === undefined
-      ? existingCustomer.openingDue
-      : parseAmount(body.openingDue, 'Opening due');
+  const openingDue = existingCustomer
+    ? existingCustomer.openingDue
+    : parseAmount(body.openingDue, 'Opening due');
 
   return {
     name,
@@ -164,78 +166,20 @@ async function buildCustomerPayload(body, userId, existingCustomer) {
 }
 
 async function ensureUniquePhone(phone, excludedId) {
-  const duplicate = await Customer.findOne({
-    phone,
-    ...(excludedId ? { _id: { $ne: excludedId } } : {}),
-  });
-
-  if (duplicate) {
-    const error = new Error('A customer with this phone number already exists');
-    error.statusCode = 409;
-    throw error;
-  }
+  return ensureUniquePartyPhone(Customer, 'customer', phone, excludedId);
 }
 
 async function listCustomers(req, res, next) {
   try {
-    const search = normalizeSearch(req.query.search);
-    const status = String(req.query.status || 'active');
-    const query = {};
-
-    if (status === 'active') {
-      query.isActive = true;
-    } else if (status === 'inactive') {
-      query.isActive = false;
-    }
-
-    if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-      ];
-    }
-
+    const query = buildPartyListQuery(req.query);
     const customers = await Customer.find(query).sort({ createdAt: -1 });
-    const customerIds = customers.map((customer) => customer._id);
-    const [billSummaries, paymentSummaries] =
-      customerIds.length === 0
-        ? [[], []]
-        : await Promise.all([
-            Bill.aggregate([
-              { $match: { customer: { $in: customerIds } } },
-              {
-                $group: {
-                  _id: '$customer',
-                  totalBills: { $sum: 1 },
-                  lastBillAt: { $max: '$createdAt' },
-                },
-              },
-            ]),
-            Payment.aggregate([
-              { $match: { customer: { $in: customerIds } } },
-              {
-                $group: {
-                  _id: '$customer',
-                  lastPaymentAt: { $max: '$createdAt' },
-                },
-              },
-            ]),
-          ]);
-    const summaryByCustomer = new Map();
-
-    billSummaries.forEach((summary) => {
-      summaryByCustomer.set(summary._id.toString(), {
-        ...(summaryByCustomer.get(summary._id.toString()) || {}),
-        totalBills: summary.totalBills,
-        lastBillAt: summary.lastBillAt,
-      });
-    });
-
-    paymentSummaries.forEach((summary) => {
-      summaryByCustomer.set(summary._id.toString(), {
-        ...(summaryByCustomer.get(summary._id.toString()) || {}),
-        lastPaymentAt: summary.lastPaymentAt,
-      });
+    const summaryByCustomer = await summarizePartyActivity({
+      partyIds: customers.map((customer) => customer._id),
+      partyField: 'customer',
+      DocModel: Bill,
+      PaymentModel: Payment,
+      countField: 'totalBills',
+      lastDocField: 'lastBillAt',
     });
 
     res.json({

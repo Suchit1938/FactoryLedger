@@ -95,6 +95,11 @@ function serializeMovement(movement) {
     newStock: movement.newStock,
     reason: movement.reason,
     note: movement.note,
+    partyName: movement.partyName || '',
+    buyingRate: movement.buyingRate ?? null,
+    buyingRateMode: movement.buyingRateMode || '',
+    purchase: movement.purchase?.toString?.() || null,
+    supplier: movement.supplier?.toString?.() || null,
     createdAt: movement.createdAt,
   };
 }
@@ -167,7 +172,27 @@ async function ensureUniqueProduct(payload, excludedId) {
   }
 }
 
-async function createMovement({ product, type, quantity, previousStock, newStock, reason, note, userId }) {
+function parseOptionalBuyingRate(value) {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return null;
+  }
+
+  return parseRate(value, 'Buying rate');
+}
+
+async function createMovement({
+  product,
+  type,
+  quantity,
+  previousStock,
+  newStock,
+  reason,
+  note,
+  partyName = '',
+  buyingRate = null,
+  buyingRateMode = '',
+  userId,
+}) {
   return StockMovement.create({
     product: product._id,
     type,
@@ -176,6 +201,9 @@ async function createMovement({ product, type, quantity, previousStock, newStock
     newStock,
     reason,
     note,
+    partyName,
+    buyingRate,
+    buyingRateMode,
     createdBy: userId,
   });
 }
@@ -308,6 +336,10 @@ async function stockInProduct(req, res, next) {
       return res.status(400).json({ message: 'Stock-in reason must be purchase, return, adjustment, or wastage' });
     }
 
+    const partyName = validateText(req.body.partyName, 100, 'Party name');
+    const buyingRate = parseOptionalBuyingRate(req.body.buyingRate);
+    const buyingRateMode = buyingRate !== null ? validateText(req.body.buyingRateMode || 'carton', 20, 'Buying rate unit') || 'carton' : '';
+
     const previousStock = product.currentStock;
     const newStock = previousStock + quantity;
     product.currentStock = newStock;
@@ -321,6 +353,9 @@ async function stockInProduct(req, res, next) {
       newStock,
       reason,
       note: validateText(req.body.note, 500, 'Note'),
+      partyName,
+      buyingRate,
+      buyingRateMode,
       userId: req.user._id,
     });
 
@@ -357,6 +392,11 @@ async function adjustProductStock(req, res, next) {
       return res.status(400).json({ message: 'Stock adjustment reason must be purchase, return, wastage, or adjustment' });
     }
 
+    const partyName = movementType === 'in' ? validateText(req.body.partyName, 100, 'Party name') : '';
+    const buyingRate = movementType === 'in' ? parseOptionalBuyingRate(req.body.buyingRate) : null;
+    const buyingRateMode =
+      buyingRate !== null ? validateText(req.body.buyingRateMode || 'carton', 20, 'Buying rate unit') || 'carton' : '';
+
     const previousStock = product.currentStock;
     const newStock = movementType === 'in' ? previousStock + quantity : previousStock - quantity;
 
@@ -375,6 +415,9 @@ async function adjustProductStock(req, res, next) {
       newStock,
       reason,
       note: validateText(req.body.note, 500, 'Note'),
+      partyName,
+      buyingRate,
+      buyingRateMode,
       userId: req.user._id,
     });
 
@@ -400,12 +443,16 @@ async function bulkStockInProducts(req, res, next) {
       return res.status(400).json({ message: 'Stock-in reason must be purchase, return, adjustment, or wastage' });
     }
 
+    const partyName = validateText(req.body.partyName, 100, 'Party name');
     const results = [];
 
     for (const item of items) {
-      const { productId, quantity: rawQuantity } = item;
+      const { productId, quantity: rawQuantity, buyingRate: rawBuyingRate, buyingRateMode: rawBuyingRateMode } = item;
       const validProductId = requireObjectId(productId, 'Product id');
       const quantity = parsePositiveNumber(rawQuantity, `Quantity for ${productId}`);
+      const buyingRate = parseOptionalBuyingRate(rawBuyingRate);
+      const buyingRateMode =
+        buyingRate !== null ? validateText(rawBuyingRateMode || 'carton', 20, 'Buying rate unit') || 'carton' : '';
 
       const product = await Product.findById(validProductId);
       if (!product) {
@@ -428,6 +475,9 @@ async function bulkStockInProducts(req, res, next) {
         newStock,
         reason,
         note: validateText(globalNote, 500, 'Note'),
+        partyName: validateText(item.partyName || partyName, 100, 'Party name'),
+        buyingRate,
+        buyingRateMode,
         userId: req.user._id,
       });
 

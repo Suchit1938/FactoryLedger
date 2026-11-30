@@ -14,9 +14,14 @@ import Login from './pages/Login.jsx';
 import Customers from './pages/Customers.jsx';
 import Inventory from './pages/Inventory.jsx';
 import NewBill from './pages/NewBill.jsx';
+import NewPurchase from './pages/NewPurchase.jsx';
 import Payments from './pages/Payments.jsx';
+import PurchaseHistory from './pages/PurchaseHistory.jsx';
 import Reports from './pages/Reports.jsx';
 import Settings from './pages/Settings.jsx';
+import SupplierDues from './pages/SupplierDues.jsx';
+import SupplierPayments from './pages/SupplierPayments.jsx';
+import Suppliers from './pages/Suppliers.jsx';
 
 function App() {
   return (
@@ -35,6 +40,11 @@ function App() {
                 <Route path="/bill-history" element={<BillHistory />} />
                 <Route path="/payments" element={<Payments />} />
                 <Route path="/dues" element={<Dues />} />
+                <Route path="/suppliers" element={<Suppliers />} />
+                <Route path="/new-purchase" element={<NewPurchase />} />
+                <Route path="/purchase-history" element={<PurchaseHistory />} />
+                <Route path="/supplier-payments" element={<SupplierPayments />} />
+                <Route path="/supplier-dues" element={<SupplierDues />} />
                 <Route path="/reports" element={<Reports />} />
                 <Route path="/settings" element={<Settings />} />
               </Route>

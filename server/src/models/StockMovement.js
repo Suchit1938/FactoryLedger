@@ -45,6 +45,31 @@ const stockMovementSchema = new mongoose.Schema(
       ref: 'Bill',
       default: null,
     },
+    purchase: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Purchase',
+      default: null,
+    },
+    supplier: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Supplier',
+      default: null,
+    },
+    partyName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    buyingRate: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    buyingRateMode: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

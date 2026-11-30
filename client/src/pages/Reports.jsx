@@ -3,6 +3,7 @@ import { Download, Printer } from 'lucide-react';
 import { reportApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
+import { formatMoney as money } from '../utils/formatters.js';
 import { isValidDateRange } from '../utils/validation.js';
 
 const reportOptions = [
@@ -15,13 +16,6 @@ const reportOptions = [
 
 function dateValue(date) {
   return date.toISOString().slice(0, 10);
-}
-
-function money(value) {
-  return Number(value || 0).toLocaleString('en-IN', {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  });
 }
 
 function downloadCsv(filename, rows) {
@@ -331,6 +325,8 @@ function ReportTable({ reportType, rows }) {
               <th>Previous</th>
               <th>New</th>
               <th>Reason</th>
+              <th>Party</th>
+              <th>Buying Rate</th>
               <th>Date</th>
             </tr>
           </thead>
@@ -343,6 +339,12 @@ function ReportTable({ reportType, rows }) {
                 <td>{row.previousStock}</td>
                 <td>{row.newStock}</td>
                 <td>{row.reason}</td>
+                <td>{row.partyName || '-'}</td>
+                <td>
+                  {row.buyingRate != null
+                    ? `${money(row.buyingRate)}${row.buyingRateMode ? ` / ${row.buyingRateMode}` : ''}`
+                    : '-'}
+                </td>
                 <td>{new Date(row.createdAt).toLocaleDateString()}</td>
               </tr>
             ))}

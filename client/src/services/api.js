@@ -83,6 +83,12 @@ export const billApi = {
     const response = await api.get('/bills', { params });
     return response.data;
   },
+  async customerLastRates(customerId) {
+    const response = await api.get('/bills/customer-last-rates', {
+      params: { customer: customerId },
+    });
+    return response.data;
+  },
   async get(id) {
     const response = await api.get(`/bills/${id}`);
     return response.data;
@@ -146,6 +152,63 @@ export const settingsApi = {
   },
   async update(payload) {
     const response = await api.put('/settings', payload);
+    return response.data;
+  },
+};
+
+export const supplierApi = {
+  async list(params = {}) {
+    const response = await api.get('/suppliers', { params });
+    return response.data;
+  },
+  async get(id) {
+    const response = await api.get(`/suppliers/${id}`);
+    return response.data;
+  },
+  async create(payload) {
+    const response = await api.post('/suppliers', payload);
+    return response.data;
+  },
+  async update(id, payload) {
+    const response = await api.put(`/suppliers/${id}`, payload);
+    return response.data;
+  },
+  async deactivate(id) {
+    const response = await api.patch(`/suppliers/${id}/deactivate`);
+    return response.data;
+  },
+};
+
+export const purchaseApi = {
+  async list(params = {}) {
+    const response = await api.get('/purchases', { params });
+    return response.data;
+  },
+  async get(id) {
+    const response = await api.get(`/purchases/${id}`);
+    return response.data;
+  },
+  async create(payload) {
+    const response = await api.post('/purchases', payload);
+    return response.data;
+  },
+  async cancel(id, payload) {
+    const response = await api.patch(`/purchases/${id}/cancel`, payload);
+    return response.data;
+  },
+};
+
+export const supplierPaymentApi = {
+  async list(params = {}) {
+    const response = await api.get('/supplier-payments', { params });
+    return response.data;
+  },
+  async create(payload) {
+    const response = await api.post('/supplier-payments', payload);
+    return response.data;
+  },
+  async dues(params = {}) {
+    const response = await api.get('/supplier-payments/dues', { params });
     return response.data;
   },
 };

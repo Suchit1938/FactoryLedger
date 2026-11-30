@@ -36,6 +36,11 @@ export function isNonNegativeMoney(value, decimals = 2) {
   return Number(value || 0) >= 0 && hasMoneyPrecision(value, decimals);
 }
 
+export function isPositiveWholeNumber(value) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0;
+}
+
 export function isValidDateRange(from, to) {
   const fromDate = new Date(from);
   const toDate = new Date(to);

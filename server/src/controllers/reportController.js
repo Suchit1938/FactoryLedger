@@ -3,6 +3,7 @@ const Customer = require('../models/Customer');
 const Payment = require('../models/Payment');
 const { Product } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
+const { Supplier } = require('../models/Supplier');
 const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const { badRequest } = require('../utils/validation');
 
@@ -102,6 +103,7 @@ async function getDashboard(req, res, next) {
       todayPayments,
       paymentMethodRows,
       topDueCustomers,
+      totalSupplierPayable,
     ] = await Promise.all([
       Bill.aggregate([
         { $match: { createdAt: { $gte: todayStart, $lte: todayEnd } } },
@@ -153,6 +155,7 @@ async function getDashboard(req, res, next) {
         { $sort: { amount: -1 } },
       ]),
       Customer.find({ currentDue: { $gt: 0 } }).sort({ currentDue: -1 }).limit(6),
+      Supplier.aggregate([{ $group: { _id: null, total: { $sum: '$currentDue' } } }]),
     ]);
     const trendByDate = new Map(salesTrendRows.map((row) => [row._id, row]));
     const paymentsByDate = new Map(paymentTrendRows.map((row) => [row._id, row]));
@@ -185,6 +188,7 @@ async function getDashboard(req, res, next) {
         todayDue: todayTotals.due,
         todayPaymentCount: todayTotals.payments,
         totalOutstanding: roundMoney(totalOutstanding[0]?.total || 0),
+        totalSupplierPayable: roundMoney(totalSupplierPayable[0]?.total || 0),
         lowStockCount,
         recentBillCount: recentBills.length,
       },
@@ -281,6 +285,9 @@ async function getStockMovementsReport(req, res, next) {
       previousStock: movement.previousStock,
       newStock: movement.newStock,
       reason: movement.reason,
+      partyName: movement.partyName || '',
+      buyingRate: movement.buyingRate ?? null,
+      buyingRateMode: movement.buyingRateMode || '',
       note: movement.note,
       createdAt: movement.createdAt,
     }));

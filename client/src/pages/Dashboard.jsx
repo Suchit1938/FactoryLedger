@@ -3,13 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, FilePlus2, PackagePlus, ReceiptIndianRupee, UserPlus, WalletCards } from 'lucide-react';
 import { reportApi } from '../services/api';
 import { useToast } from '../components/ToastProvider.jsx';
-
-function money(value) {
-  return Number(value || 0).toLocaleString('en-IN', {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  });
-}
+import { formatMoney as money } from '../utils/formatters.js';
 
 function compactMoney(value) {
   const number = Number(value || 0);
@@ -160,8 +154,8 @@ function Dashboard() {
   const metrics = [
     { label: "Today's sales", value: money(data?.metrics.todaySales) },
     { label: 'Outstanding dues', value: money(data?.metrics.totalOutstanding) },
+    { label: 'Supplier payable', value: money(data?.metrics.totalSupplierPayable) },
     { label: 'Low-stock alerts', value: data?.metrics.lowStockCount || 0 },
-    { label: 'Recent bills', value: data?.metrics.recentBillCount || 0 },
   ];
   const salesTrend = data?.charts?.salesTrend || [];
   const paymentMethods = (data?.charts?.paymentMethods || [])

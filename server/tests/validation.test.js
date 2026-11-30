@@ -54,6 +54,10 @@ test('parseMoney validates non-negative, positive, and 2-decimal precision', () 
   assert.throws(() => validation.parseMoney('10.123', 'Amount'), {
     message: 'Amount can have at most 2 decimal places',
   });
+  assert.equal(validation.parseMoney('0.3555', 'Customer rate', { positive: true, decimals: 4 }), 0.3555);
+  assert.throws(() => validation.parseMoney('0.35555', 'Customer rate', { positive: true, decimals: 4 }), {
+    message: 'Customer rate can have at most 4 decimal places',
+  });
 });
 
 test('parsePositiveInteger accepts positive whole numbers and rejects zero/decimals', () => {

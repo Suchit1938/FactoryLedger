@@ -76,18 +76,19 @@ function normalizeUrl(value, fieldName) {
   return url;
 }
 
-function parseMoney(value, fieldName, { positive = false } = {}) {
+function parseMoney(value, fieldName, { positive = false, decimals = 2 } = {}) {
   const amount = Number(value || 0);
+  const scale = 10 ** decimals;
 
   if (!Number.isFinite(amount) || amount < 0 || (positive && amount <= 0)) {
     throw badRequest(`${fieldName} must be ${positive ? 'greater than zero' : 'a non-negative number'}`);
   }
 
-  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-8) {
-    throw badRequest(`${fieldName} can have at most 2 decimal places`);
+  if (Math.abs(amount * scale - Math.round(amount * scale)) > 1e-8) {
+    throw badRequest(`${fieldName} can have at most ${decimals} decimal places`);
   }
 
-  return Math.round((amount + Number.EPSILON) * 100) / 100;
+  return Math.round((amount + Number.EPSILON) * scale) / scale;
 }
 
 function parsePositiveInteger(value, fieldName) {

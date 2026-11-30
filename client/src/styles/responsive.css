@@ -1,0 +1,266 @@
+@media (max-width: 1120px) {
+  .payments-layout,
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .bill-entry-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bill-entry-product,
+  .bill-entry-panel button {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    position: static;
+  }
+
+  .sidebar-footer {
+    margin-top: 0;
+  }
+
+  .sidebar-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metric-grid,
+  .dashboard-grid,
+  .dashboard-chart-grid,
+  .customer-workspace,
+  .payments-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .chart-panel-wide {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .customer-workspace,
+  .inventory-workspace,
+  .payments-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .bill-entry-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bill-entry-product,
+  .bill-entry-panel button {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
+
+  .bill-customer-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .selector-with-action {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-layout {
+    grid-template-columns: 1fr;
+  }
+
+}
+
+@media (max-width: 640px) {
+  .login-panel {
+    grid-template-columns: 1fr;
+    padding: 24px;
+  }
+
+  .main-panel {
+    padding: 18px;
+  }
+
+  .sidebar {
+    gap: 14px;
+    overflow: visible;
+    padding: 18px;
+  }
+
+  .sidebar-footer {
+    align-items: stretch;
+    gap: 10px;
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar-footer button {
+    min-height: 40px;
+    padding: 0 10px;
+  }
+
+  .sidebar-nav {
+    display: flex;
+    margin: 0 -4px;
+    max-width: calc(100vw - 28px);
+    overflow-x: auto;
+    padding: 0 4px 6px;
+    scrollbar-width: thin;
+  }
+
+  .sidebar-nav a {
+    flex: 0 0 auto;
+    min-height: 44px;
+    min-width: 122px;
+  }
+
+  .metric-grid,
+  .dashboard-grid,
+  .dashboard-chart-grid,
+  .toolbar-panel,
+  .toolbar-panel.inventory-toolbar,
+  .toolbar-panel.bill-filter-toolbar,
+  .toolbar-panel.dues-filter-toolbar,
+  .inline-filter-grid,
+  .report-toolbar,
+  .report-summary,
+  .customer-form,
+  .form-row-3,
+  .product-summary-3,
+  .detail-grid,
+  .customer-ledger-summary,
+  .ledger-facts,
+  .quick-actions,
+  .payment-due-box {
+    grid-template-columns: 1fr;
+  }
+
+  .bill-item-row {
+    grid-template-columns: 1fr;
+  }
+
+  .bill-entry-panel,
+  .bill-rate-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .bill-customer-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .rate-override-row {
+    grid-template-columns: 1fr;
+  }
+
+  .rate-remove-btn {
+    justify-self: start;
+    margin-top: 0;
+  }
+
+  .section-header-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .page-header,
+  .table-header-row,
+  .detail-header,
+  .report-actions,
+  .form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .login-copy h1,
+  .page-header h1 {
+    font-size: 26px;
+  }
+
+  .workspace-panel,
+  .metric-card,
+  .toolbar-panel {
+    padding: 16px;
+  }
+
+  .metric-card strong {
+    font-size: 24px;
+  }
+
+  .toast-stack {
+    left: 16px;
+    right: 16px;
+    top: 16px;
+    width: auto;
+  }
+
+  .table-shell {
+    border: 0;
+    overflow: visible;
+  }
+
+  .table-shell table,
+  .table-shell thead,
+  .table-shell tbody,
+  .table-shell tr,
+  .table-shell th,
+  .table-shell td {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .table-shell thead {
+    display: none;
+  }
+
+  .table-shell tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .table-shell tr {
+    background: var(--panel) !important;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow-soft);
+    overflow: hidden;
+  }
+
+  .table-shell td {
+    align-items: start;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 10px;
+    justify-content: space-between;
+    padding: 10px 12px;
+    text-align: right;
+  }
+
+  .table-shell td:first-child {
+    border-top: 0;
+  }
+
+  .table-shell td::before {
+    color: var(--muted);
+    content: attr(data-label);
+    flex: 0 0 42%;
+    font-size: 11px;
+    font-weight: 900;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  .table-shell td:not([data-label])::before {
+    content: "";
+  }
+
+  .row-actions {
+    justify-content: flex-end;
+  }
+}

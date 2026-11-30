@@ -1,0 +1,131 @@
+:root {
+  --color-factory-sidebar: #0b2a5b;
+  --color-factory-sidebar-hover: #123b78;
+  --color-factory-surface: #f4f8ff;
+  --color-factory-card: #ffffff;
+  --color-factory-card-border: #d8e4f7;
+  --color-factory-accent: #1f5fc4;
+  --color-factory-accent-hover: #174a9a;
+  --color-factory-warning: #c77912;
+  --color-factory-danger: #c73535;
+  --color-factory-success: #14825d;
+  --color-factory-ink: #10213f;
+  --color-factory-muted: #60708d;
+  --color-factory-sidebar-muted: #b9d2f5;
+  --color-factory-highlight: #76b7ff;
+  --bg: var(--color-factory-surface);
+  --panel: var(--color-factory-card);
+  --text: var(--color-factory-ink);
+  --muted: var(--color-factory-muted);
+  --border: var(--color-factory-card-border);
+  --primary: var(--color-factory-accent);
+  --primary-dark: var(--color-factory-accent-hover);
+  --danger: var(--color-factory-danger);
+  --success: var(--color-factory-success);
+  --warning: var(--color-factory-warning);
+  --shadow: 0 24px 60px rgba(16, 33, 63, 0.13);
+  --shadow-soft: 0 10px 30px rgba(16, 33, 63, 0.08);
+  --radius: 8px;
+  --radius-sm: 6px;
+  --input-bg: #ffffff;
+  --ring: rgba(31, 95, 196, 0.2);
+}
+
+body.dark-theme {
+  --color-factory-sidebar: #07162d;
+  --color-factory-sidebar-hover: #0d254a;
+  --color-factory-sidebar-muted: #91b7e8;
+
+  --color-factory-surface: #07101f;
+  --color-factory-card: #0d182a;
+  --color-factory-card-border: #223554;
+  --color-factory-ink: #eef5ff;
+  --color-factory-muted: #91a4c2;
+  --color-factory-accent: #62a8ff;
+  --color-factory-accent-hover: #3f8df5;
+  --color-factory-danger: #ff6b72;
+  --color-factory-success: #39c692;
+  --color-factory-warning: #f6b451;
+  --color-factory-highlight: #9dccff;
+
+  --bg: var(--color-factory-surface);
+  --panel: var(--color-factory-card);
+  --text: var(--color-factory-ink);
+  --muted: var(--color-factory-muted);
+  --border: var(--color-factory-card-border);
+  --primary: var(--color-factory-accent);
+  --primary-dark: var(--color-factory-accent-hover);
+  --danger: var(--color-factory-danger);
+  --success: var(--color-factory-success);
+  --warning: var(--color-factory-warning);
+
+  --input-bg: #101d31;
+  --shadow: 0 18px 45px rgba(0, 0, 0, 0.46);
+  --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.34);
+  --ring: rgba(98, 168, 255, 0.24);
+
+  background:
+    radial-gradient(circle at top left, rgba(98, 168, 255, 0.16), transparent 320px),
+    linear-gradient(180deg, rgba(13, 37, 74, 0.35), rgba(7, 16, 31, 0) 300px),
+    var(--bg);
+}
+
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+body {
+  background:
+    radial-gradient(circle at top left, rgba(31, 95, 196, 0.12), transparent 300px),
+    radial-gradient(circle at 90% 8%, rgba(118, 183, 255, 0.14), transparent 330px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(244, 248, 255, 0) 280px),
+    var(--bg);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  margin: 0;
+}
+
+::selection {
+  background: rgba(31, 95, 196, 0.2);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+
+button {
+  border: 0;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.16s ease;
+}
+
+button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+

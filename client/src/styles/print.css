@@ -1,0 +1,46 @@
+@media print {
+  body,
+  body.dark-theme {
+    background: white !important;
+    color: black !important;
+    --bg: #ffffff;
+    --panel: #ffffff;
+    --text: #000000;
+    --border: #cccccc;
+    --muted: #666666;
+    --primary: #1f5fc4;
+    --primary-dark: #174a9a;
+  }
+
+  .sidebar,
+  .page > header,
+  .report-tabs,
+  .report-toolbar,
+  .report-summary,
+  .billing-layout,
+  .bill-viewer-toolbar,
+  .cancel-reason-field,
+  .detail-header > button,
+  .workspace-panel > .table-header-row button {
+    display: none !important;
+  }
+
+  .app-shell {
+    display: block;
+  }
+
+  .main-panel {
+    padding: 0;
+  }
+
+  .workspace-panel {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .bill-slip,
+  .customer-bill-slip {
+    border: 0;
+  }
+}

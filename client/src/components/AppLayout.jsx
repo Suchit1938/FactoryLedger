@@ -1,40 +1,71 @@
 import React from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   BarChart3,
+  ClipboardList,
   FileClock,
   FilePlus2,
   LayoutDashboard,
   LogOut,
   Moon,
   Package,
+  PackagePlus,
   Settings,
   Sun,
+  Truck,
   Users,
   Wallet,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 
-const navigation = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+const salesNavigation = [
   { to: '/customers', label: 'Customers', icon: Users },
   { to: '/new-bill', label: 'New Bill', icon: FilePlus2 },
   { to: '/bill-history', label: 'Bill History', icon: FileClock },
-  { to: '/inventory', label: 'Stock / Inventory', icon: Package },
-  { to: '/payments', label: 'Payments', icon: Wallet },
-  { to: '/dues', label: 'Dues / Outstanding', icon: AlertCircle },
-  { to: '/reports', label: 'Reports', icon: BarChart3 },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { to: '/payments', label: 'Payments In', icon: Wallet },
+  { to: '/dues', label: 'Customer Dues', icon: AlertCircle },
 ];
+
+const purchaseNavigation = [
+  { to: '/suppliers', label: 'Suppliers', icon: Truck },
+  { to: '/new-purchase', label: 'New Purchase', icon: PackagePlus },
+  { to: '/purchase-history', label: 'Purchase History', icon: ClipboardList },
+  { to: '/supplier-payments', label: 'Payments Out', icon: Wallet },
+  { to: '/supplier-dues', label: 'Supplier Dues', icon: AlertCircle },
+];
+
+const purchaseRoutes = new Set(purchaseNavigation.map((item) => item.to));
+const salesRoutes = new Set(salesNavigation.map((item) => item.to));
 
 function AppLayout() {
   const { logout, user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [sidebarMode, setSidebarMode] = React.useState(() => {
+    if (purchaseRoutes.has(location.pathname)) {
+      return 'purchases';
+    }
+    return localStorage.getItem('sidebarMode') === 'purchases' ? 'purchases' : 'sales';
+  });
   const [theme, setTheme] = React.useState(() => {
     const saved = localStorage.getItem('theme');
     if (saved) return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'light';
   });
+
+  React.useEffect(() => {
+    if (purchaseRoutes.has(location.pathname)) {
+      setSidebarMode('purchases');
+      localStorage.setItem('sidebarMode', 'purchases');
+    } else if (salesRoutes.has(location.pathname)) {
+      setSidebarMode('sales');
+      localStorage.setItem('sidebarMode', 'sales');
+    }
+  }, [location.pathname]);
 
   React.useEffect(() => {
     document.body.classList.toggle('dark-theme', theme === 'dark');
@@ -44,6 +75,25 @@ function AppLayout() {
   const toggleTheme = () => {
     setTheme((current) => (current === 'dark' ? 'light' : 'dark'));
   };
+
+  function switchSidebarMode(nextMode) {
+    setSidebarMode(nextMode);
+    localStorage.setItem('sidebarMode', nextMode);
+
+    if (nextMode === 'purchases' && salesRoutes.has(location.pathname)) {
+      navigate('/suppliers');
+    } else if (nextMode === 'sales' && purchaseRoutes.has(location.pathname)) {
+      navigate('/customers');
+    }
+  }
+
+  const navigation = [
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    ...(sidebarMode === 'purchases' ? purchaseNavigation : salesNavigation),
+    { to: '/inventory', label: 'Stock / Inventory', icon: Package },
+    { to: '/reports', label: 'Reports', icon: BarChart3 },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ];
 
   return (
     <div className="app-shell">
@@ -56,6 +106,27 @@ function AppLayout() {
             <strong>FactoryLedger</strong>
             <small>Owner Console</small>
           </div>
+        </div>
+
+        <div className="sidebar-mode-switch" role="tablist" aria-label="Workspace mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarMode === 'sales'}
+            className={sidebarMode === 'sales' ? 'active' : ''}
+            onClick={() => switchSidebarMode('sales')}
+          >
+            Sales
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarMode === 'purchases'}
+            className={sidebarMode === 'purchases' ? 'active' : ''}
+            onClick={() => switchSidebarMode('purchases')}
+          >
+            Purchases
+          </button>
         </div>
 
         <nav className="sidebar-nav">

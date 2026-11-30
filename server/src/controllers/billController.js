@@ -1,11 +1,15 @@
 const mongoose = require('mongoose');
 const Bill = require('../models/Bill');
-const Counter = require('../models/Counter');
 const Customer = require('../models/Customer');
 const { Product, rateModes } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
 const { getOrCreateSettings } = require('./settingsController');
 const { formatProductDisplayName } = require('../utils/productDisplay');
+const {
+  dateRangeQuery,
+  nextCounterNumber,
+  roundMoney,
+} = require('../utils/controllerHelpers');
 const {
   normalizeSearch,
   normalizeText,
@@ -31,30 +35,6 @@ function parsePositiveNumber(value, fieldName) {
   return number;
 }
 
-function roundMoney(value) {
-  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
-}
-
-function dateRangeQuery(from, to) {
-  const range = {};
-
-  if (from) {
-    const fromDate = new Date(`${from}T00:00:00.000Z`);
-    if (!Number.isNaN(fromDate.getTime())) {
-      range.$gte = fromDate;
-    }
-  }
-
-  if (to) {
-    const toDate = new Date(`${to}T23:59:59.999Z`);
-    if (!Number.isNaN(toDate.getTime())) {
-      range.$lte = toDate;
-    }
-  }
-
-  return Object.keys(range).length ? range : null;
-}
-
 function productDisplayName(product) {
   return formatProductDisplayName(product);
 }
@@ -75,7 +55,7 @@ function customerRateForProduct(customer, product) {
 
   return {
     rate: rateOverride ? rateOverride.rate : product.rate,
-    rateMode: rateOverride ? rateOverride.rateMode || 'packet' : product.rateMode || 'packet',
+    rateMode: rateOverride ? rateOverride.rateMode || 'piece' : product.rateMode || 'piece',
   };
 }
 
@@ -112,13 +92,46 @@ function serializeBill(bill) {
 }
 
 async function nextBillNumber(session) {
-  const counter = await Counter.findOneAndUpdate(
-    { name: 'bill' },
-    { $inc: { value: 1 } },
-    { new: true, upsert: true, session }
-  );
+  return nextCounterNumber('bill', 'FL', session);
+}
 
-  return `FL-${String(counter.value).padStart(5, '0')}`;
+async function getCustomerLastRates(req, res, next) {
+  try {
+    const customerId = requireObjectId(req.query.customer, 'Customer id');
+    const bills = await Bill.find({
+      customer: customerId,
+      status: { $ne: 'cancelled' },
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .select('billNumber createdAt items');
+
+    const lastRates = {};
+
+    for (const bill of bills) {
+      for (const item of bill.items || []) {
+        const productId = item.product?.toString?.();
+        if (!productId || lastRates[productId]) {
+          continue;
+        }
+
+        const pcsMatch = String(item.unitSnapshot || '').match(/\d+/);
+        lastRates[productId] = {
+          product: productId,
+          rate: item.rateSnapshot,
+          rateMode: item.rateModeSnapshot || 'piece',
+          packagingSize: pcsMatch ? Number(pcsMatch[0]) : 0,
+          packetCountPerCarton: item.packetCountPerCartonSnapshot || 1,
+          billNumber: bill.billNumber,
+          billedAt: bill.createdAt,
+        };
+      }
+    }
+
+    res.json({ lastRates });
+  } catch (error) {
+    next(error);
+  }
 }
 
 async function listBills(req, res, next) {
@@ -202,11 +215,12 @@ async function createBill(req, res, next) {
         throw error;
       }
 
-      const productIds = rawItems.map((item) => requireObjectId(item.product, 'Product id'));
-      if (new Set(productIds).size !== productIds.length) {
-        const error = new Error('A product can be added only once per bill');
-        error.statusCode = 400;
-        throw error;
+      const rawProductIds = rawItems.map((item) => requireObjectId(item.product, 'Product id'));
+      const totalRequestedByProduct = new Map();
+      for (const rawItem of rawItems) {
+        const pid = requireObjectId(rawItem.product, 'Product id');
+        const qty = parsePositiveNumber(rawItem.quantity, 'Quantity');
+        totalRequestedByProduct.set(pid, roundMoney((totalRequestedByProduct.get(pid) || 0) + qty));
       }
 
       const customer = await Customer.findById(customerId).session(session);
@@ -218,10 +232,12 @@ async function createBill(req, res, next) {
 
       const items = [];
       const movementPayloads = [];
+      const initialStockByProduct = new Map();
       let subtotal = 0;
 
-      for (const rawItem of rawItems) {
-        const productId = requireObjectId(rawItem.product, 'Product id');
+      for (let idx = 0; idx < rawItems.length; idx += 1) {
+        const rawItem = rawItems[idx];
+        const productId = rawProductIds[idx];
         const quantity = parsePositiveNumber(rawItem.quantity, 'Quantity');
 
         const product = await Product.findById(productId).session(session);
@@ -229,6 +245,20 @@ async function createBill(req, res, next) {
           const error = new Error('Active product not found');
           error.statusCode = 400;
           throw error;
+        }
+
+        if (!initialStockByProduct.has(productId)) {
+          initialStockByProduct.set(productId, product.currentStock);
+          const totalRequested = totalRequestedByProduct.get(productId) || quantity;
+          if (product.currentStock < totalRequested) {
+            const detail =
+              totalRequested > quantity
+                ? ` (${totalRequested} requested across bill lines)`
+                : '';
+            const error = new Error(`${productDisplayName(product)} has only ${product.currentStock} in stock${detail}`);
+            error.statusCode = 400;
+            throw error;
+          }
         }
 
         if (product.currentStock < quantity) {
@@ -255,6 +285,19 @@ async function createBill(req, res, next) {
             : hasPackagingSize
               ? parsePositiveInteger(rawPackagingSize, 'Pieces per packet')
               : 0;
+        const productBaseMode = product.rateMode || 'piece';
+        let comparableRate = pricing.rate;
+        if (pricing.rateMode !== productBaseMode && packagingSize > 0) {
+          comparableRate =
+            productBaseMode === 'piece' ? pricing.rate / packagingSize : pricing.rate * packagingSize;
+        }
+        if (comparableRate + 1e-8 < Number(product.rate || 0)) {
+          const error = new Error(
+            `${productDisplayName(product)} billing rate cannot be less than base rate (${product.rate})`
+          );
+          error.statusCode = 400;
+          throw error;
+        }
         const rawPacketCount = rawItem.packetCountPerCarton ?? rawItem.packetsPerCarton;
         const hasPacketCount =
           rawPacketCount !== undefined && rawPacketCount !== null && String(rawPacketCount).trim() !== '';
@@ -451,5 +494,6 @@ module.exports = {
   cancelBill,
   createBill,
   getBill,
+  getCustomerLastRates,
   listBills,
 };

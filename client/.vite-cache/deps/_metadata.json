@@ -1,65 +1,89 @@
 {
-  "hash": "29b1a57a",
+  "hash": "bed8c255",
   "configHash": "c452668d",
-  "lockfileHash": "df8d09a0",
-  "browserHash": "565795ad",
+  "lockfileHash": "6b6a642c",
+  "browserHash": "f00f44d1",
   "optimized": {
     "react": {
       "src": "../../node_modules/react/index.js",
       "file": "react.js",
-      "fileHash": "78f8d2c3",
+      "fileHash": "cc097e81",
       "needsInterop": true
     },
     "react-dom": {
       "src": "../../node_modules/react-dom/index.js",
       "file": "react-dom.js",
-      "fileHash": "713caea4",
+      "fileHash": "ef61793f",
       "needsInterop": true
     },
     "react/jsx-dev-runtime": {
       "src": "../../node_modules/react/jsx-dev-runtime.js",
       "file": "react_jsx-dev-runtime.js",
-      "fileHash": "a10586bf",
+      "fileHash": "c6f18f06",
       "needsInterop": true
     },
     "react/jsx-runtime": {
       "src": "../../node_modules/react/jsx-runtime.js",
       "file": "react_jsx-runtime.js",
-      "fileHash": "539a4f0c",
+      "fileHash": "45c2c163",
       "needsInterop": true
     },
     "axios": {
       "src": "../../node_modules/axios/index.js",
       "file": "axios.js",
-      "fileHash": "f37f3ee2",
+      "fileHash": "e25f32bf",
       "needsInterop": false
     },
     "lucide-react": {
       "src": "../../node_modules/lucide-react/dist/esm/lucide-react.mjs",
       "file": "lucide-react.js",
-      "fileHash": "486d9fac",
+      "fileHash": "aaa54487",
       "needsInterop": false
     },
     "react-dom/client": {
       "src": "../../node_modules/react-dom/client.js",
       "file": "react-dom_client.js",
-      "fileHash": "55fe970a",
+      "fileHash": "9e644e66",
       "needsInterop": true
     },
     "react-router-dom": {
       "src": "../../node_modules/react-router-dom/dist/index.mjs",
       "file": "react-router-dom.js",
-      "fileHash": "8bb99926",
+      "fileHash": "cbd36e53",
       "needsInterop": false
     },
     "recharts": {
       "src": "../../node_modules/recharts/es6/index.js",
       "file": "recharts.js",
-      "fileHash": "f13ce2bb",
+      "fileHash": "1ac36d19",
+      "needsInterop": false
+    },
+    "html-to-image": {
+      "src": "../../node_modules/html-to-image/es/index.js",
+      "file": "html-to-image.js",
+      "fileHash": "1071b27c",
+      "needsInterop": false
+    },
+    "jspdf": {
+      "src": "../../node_modules/jspdf/dist/jspdf.es.min.js",
+      "file": "jspdf.js",
+      "fileHash": "f440580b",
       "needsInterop": false
     }
   },
   "chunks": {
+    "html2canvas.esm-G2ZJPYV4": {
+      "file": "html2canvas__esm-G2ZJPYV4.js"
+    },
+    "purify.es-YHBNHSCO": {
+      "file": "purify__es-YHBNHSCO.js"
+    },
+    "index.es-5QIUUTGL": {
+      "file": "index__es-5QIUUTGL.js"
+    },
+    "chunk-SITVF2AJ": {
+      "file": "chunk-SITVF2AJ.js"
+    },
     "chunk-2LQKVIYB": {
       "file": "chunk-2LQKVIYB.js"
     },

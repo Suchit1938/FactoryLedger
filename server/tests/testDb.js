@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { MongoMemoryReplSet } = require('mongodb-memory-server');
 const createApp = require('../src/app');
 const { Product } = require('../src/models/Product');
+const { Supplier } = require('../src/models/Supplier');
 const { ensureOwnerUser } = require('../src/services/ownerService');
 
 let replSet;
@@ -20,6 +21,7 @@ async function setupTestEnv() {
 
   await mongoose.connect(replSet.getUri());
   await Product.syncIndexes();
+  await Supplier.syncIndexes();
   await ensureOwnerUser();
 
   return createApp();

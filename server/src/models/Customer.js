@@ -35,7 +35,7 @@ const customerRateSchema = new mongoose.Schema(
       type: String,
       enum: ['packet', 'piece'],
       required: true,
-      default: 'packet',
+      default: 'piece',
     },
   },
   { _id: false }

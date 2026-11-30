@@ -3,24 +3,37 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthContext.jsx';
+import AppLayout from '../components/AppLayout.jsx';
 import ToastProvider from '../components/ToastProvider.jsx';
 import BillHistory from '../pages/BillHistory.jsx';
 import Customers from '../pages/Customers.jsx';
+import NewBill from '../pages/NewBill.jsx';
+import NewPurchase from '../pages/NewPurchase.jsx';
 import Payments from '../pages/Payments.jsx';
 import Reports from '../pages/Reports.jsx';
 import Settings from '../pages/Settings.jsx';
+import SupplierPayments from '../pages/SupplierPayments.jsx';
 
 const mockSettingsGet = vi.fn();
 const mockSettingsUpdate = vi.fn();
 const mockCustomersList = vi.fn();
+const mockCustomersCreate = vi.fn();
+const mockCustomersUpdate = vi.fn();
 const mockCustomersDeactivate = vi.fn();
 const mockProductsList = vi.fn();
 const mockBillsList = vi.fn();
 const mockBillGet = vi.fn();
+const mockBillCustomerLastRates = vi.fn();
 const mockBillCancel = vi.fn();
 const mockPaymentsList = vi.fn();
 const mockPaymentsCreate = vi.fn();
 const mockReportSales = vi.fn();
+const mockSuppliersList = vi.fn();
+const mockPurchasesList = vi.fn();
+const mockPurchasesCreate = vi.fn();
+const mockSupplierPaymentsList = vi.fn();
+const mockSupplierPaymentsCreate = vi.fn();
 
 vi.mock('../services/api', () => ({
   settingsApi: {
@@ -29,8 +42,8 @@ vi.mock('../services/api', () => ({
   },
   customerApi: {
     list: (...args) => mockCustomersList(...args),
-    create: vi.fn(),
-    update: vi.fn(),
+    create: (...args) => mockCustomersCreate(...args),
+    update: (...args) => mockCustomersUpdate(...args),
     deactivate: (...args) => mockCustomersDeactivate(...args),
   },
   productApi: {
@@ -38,6 +51,7 @@ vi.mock('../services/api', () => ({
   },
   billApi: {
     list: (...args) => mockBillsList(...args),
+    customerLastRates: (...args) => mockBillCustomerLastRates(...args),
     get: (...args) => mockBillGet(...args),
     create: vi.fn(),
     cancel: (...args) => mockBillCancel(...args),
@@ -53,6 +67,28 @@ vi.mock('../services/api', () => ({
     stockMovements: vi.fn(),
     lowStock: vi.fn(),
     productSales: vi.fn(),
+  },
+  supplierApi: {
+    list: (...args) => mockSuppliersList(...args),
+    create: vi.fn(),
+    update: vi.fn(),
+    deactivate: vi.fn(),
+  },
+  purchaseApi: {
+    list: (...args) => mockPurchasesList(...args),
+    get: vi.fn(),
+    create: (...args) => mockPurchasesCreate(...args),
+    cancel: vi.fn(),
+  },
+  supplierPaymentApi: {
+    list: (...args) => mockSupplierPaymentsList(...args),
+    create: (...args) => mockSupplierPaymentsCreate(...args),
+    dues: vi.fn(),
+  },
+  setAuthToken: vi.fn(),
+  authApi: {
+    login: vi.fn(),
+    me: vi.fn().mockResolvedValue({ user: { id: 'u1', name: 'Owner' } }),
   },
 }));
 
@@ -195,6 +231,74 @@ describe('Core pages behavior and GST removal', () => {
     });
   });
 
+  it('Customers Add Customer form supports 4-decimal piece rates, base rate hints, optional toggle, and locks opening due on edit', async () => {
+    const user = userEvent.setup();
+    const existingCustomer = {
+      id: 'c1',
+      name: 'Sharma Traders',
+      phone: '9876543210',
+      address: '',
+      openingDue: 250,
+      currentDue: 250,
+      notes: '',
+      rateOverrides: [],
+      isActive: true,
+      totalBills: 0,
+    };
+
+    mockCustomersList.mockResolvedValue({ customers: [existingCustomer] });
+    mockProductsList.mockResolvedValue({
+      products: [
+        {
+          id: 'p1',
+          name: 'Paper Cup',
+          category: 'spectra',
+          variety: '55',
+          rate: 0.45,
+          rateMode: 'piece',
+          isActive: true,
+        },
+      ],
+    });
+    mockCustomersCreate.mockResolvedValue({ customer: existingCustomer });
+
+    renderWithProviders(<Customers />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Sharma Traders')).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Add customer/i }));
+
+    expect(
+      screen.getByText(/custom per-piece rates for paper cup categories\/sizes or plastic products/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Address \/ Delivery Area/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add Rate' }));
+    expect(screen.queryByLabelText(/Rate Unit/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Base: 0.45 / piece')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Customer Name/i), 'New Buyer');
+    await user.type(screen.getByLabelText(/Phone Number/i), '9876543211');
+    await user.type(screen.getByLabelText(/Customer Rate \(per piece\)/i), '0.4255');
+    await user.click(screen.getByRole('button', { name: 'Save customer' }));
+
+    await waitFor(() => {
+      expect(mockCustomersCreate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockCustomersCreate.mock.calls[0][0].rateOverrides[0]).toMatchObject({
+      category: 'spectra',
+      variety: '55',
+      rate: 0.4255,
+      rateMode: 'piece',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText(/Opening Due Balance/i)).toBeDisabled();
+    expect(screen.queryByLabelText(/Rate Unit/i)).not.toBeInTheDocument();
+  });
+
   it('Payments page blocks amount greater than customer due', async () => {
     const user = userEvent.setup();
     mockCustomersList.mockResolvedValue({
@@ -239,5 +343,274 @@ describe('Core pages behavior and GST removal', () => {
     expect(screen.getAllByText('Date range must be valid and no longer than 366 days').length).toBeGreaterThan(0);
     expect(screen.getByText('To date must be after from date')).toBeInTheDocument();
     expect(mockReportSales).not.toHaveBeenCalled();
+  });
+
+  it('Sidebar switcher toggles between Sales and Purchases navigation items', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <AuthProvider>
+          <ToastProvider>
+            <AppLayout />
+          </ToastProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByRole('link', { name: 'Customers' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Suppliers' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Purchases' }));
+
+    expect(screen.getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New Purchase' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Customers' })).not.toBeInTheDocument();
+  });
+
+  it('NewPurchase prefills saved buying rate and submits purchase with supplier due', async () => {
+    const user = userEvent.setup();
+    mockSuppliersList.mockResolvedValue({
+      suppliers: [
+        {
+          id: 's1',
+          name: 'Kaveri Paper Mills',
+          currentDue: 100,
+          buyingRates: [{ product: 'p1', rate: 500, rateMode: 'carton' }],
+        },
+      ],
+    });
+    mockProductsList.mockResolvedValue({
+      products: [{ id: 'p1', name: 'Paper Tea Cup', category: 'spectra', variety: '85', currentStock: 5 }],
+    });
+    mockPurchasesCreate.mockResolvedValue({
+      purchase: {
+        id: 'pur1',
+        purchaseNumber: 'PUR-00001',
+        supplierNameSnapshot: 'Kaveri Paper Mills',
+        items: [{ product: 'p1', productNameSnapshot: 'Paper Tea Cup Spectra 85ml', quantity: 3, rateSnapshot: 500, rateModeSnapshot: 'carton', lineTotal: 1500 }],
+        subtotal: 1500,
+        discount: 0,
+        tax: 0,
+        total: 1500,
+        paidAmount: 500,
+        dueAmount: 1000,
+        createdAt: '2026-11-30T10:00:00.000Z',
+      },
+    });
+
+    renderWithProviders(<NewPurchase />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Kaveri Paper Mills/i })).toBeInTheDocument();
+    });
+
+    await user.selectOptions(screen.getByLabelText(/Supplier \/ Party/i), 's1');
+    await user.selectOptions(screen.getByLabelText(/^Product$/i), 'p1');
+
+    expect(screen.getByLabelText(/Buying Rate/i)).toHaveValue(500);
+
+    await user.type(screen.getByLabelText(/^Cartons$/i), '3');
+    const paidInput = screen.getByLabelText(/Paid Now/i);
+    await user.clear(paidInput);
+    await user.type(paidInput, '500');
+
+    await user.click(screen.getByRole('button', { name: /Save purchase & add stock/i }));
+
+    await waitFor(() => {
+      expect(mockPurchasesCreate).toHaveBeenCalledTimes(1);
+    });
+    expect(mockPurchasesCreate.mock.calls[0][0]).toMatchObject({
+      supplier: 's1',
+      paidAmount: 500,
+      items: [{ product: 'p1', quantity: 3, rate: 500, rateMode: 'carton' }],
+    });
+  });
+
+  it('SupplierPayments blocks amount greater than supplier payable due', async () => {
+    const user = userEvent.setup();
+    mockSuppliersList.mockResolvedValue({
+      suppliers: [{ id: 's1', name: 'Kaveri Paper Mills', phone: '9876501234', currentDue: 400 }],
+    });
+    mockSupplierPaymentsList.mockResolvedValue({ payments: [] });
+    mockPurchasesList.mockResolvedValue({ purchases: [] });
+
+    renderWithProviders(<SupplierPayments />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Kaveri Paper Mills/i })).toBeInTheDocument();
+    });
+
+    await user.selectOptions(screen.getByLabelText(/Supplier \/ Party/i), 's1');
+    await user.type(screen.getByLabelText(/^Amount$/i), '600');
+    await user.click(screen.getByRole('button', { name: 'Save payment' }));
+
+    expect(mockSupplierPaymentsCreate).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/Amount must be between 1 and 400\.00/i).length).toBeGreaterThan(0);
+  });
+
+  it('BillHistory Customer Slip shows श्री in Hindi, company name, grouped products, spec lines, and hides Paid/Due unless toggled to Detailed Slip', async () => {
+    const user = userEvent.setup();
+    const customBill = {
+      id: 'b-custom',
+      billNumber: 'FL-00099',
+      customerNameSnapshot: 'Mahadev Traders',
+      customerPhoneSnapshot: '9876543210',
+      companySnapshot: {
+        companyName: 'Shreeji Paper Cups',
+        billTitle: 'Paper Tea Cup Bill',
+      },
+      items: [
+        {
+          product: 'p1',
+          productNameSnapshot: 'Paper Cup (Non Spectra / 55ml)',
+          categorySnapshot: 'non-spectra',
+          varietySnapshot: '55',
+          unitSnapshot: '280 pcs',
+          quantity: 5,
+          rateSnapshot: 0.19,
+          rateModeSnapshot: 'piece',
+          packetCountPerCartonSnapshot: 30,
+          lineTotal: 7980,
+        },
+        {
+          product: 'p1',
+          productNameSnapshot: 'Paper Cup (Non Spectra / 55ml)',
+          categorySnapshot: 'non-spectra',
+          varietySnapshot: '55',
+          unitSnapshot: '250 pcs',
+          quantity: 2,
+          rateSnapshot: 0.2,
+          rateModeSnapshot: 'piece',
+          packetCountPerCartonSnapshot: 25,
+          lineTotal: 2500,
+        },
+        {
+          product: 'p2',
+          productNameSnapshot: 'Paper Cup (Spectra / 55ml)',
+          categorySnapshot: 'spectra',
+          varietySnapshot: '55',
+          unitSnapshot: '200 pcs',
+          quantity: 1,
+          rateSnapshot: 0.25,
+          rateModeSnapshot: 'piece',
+          packetCountPerCartonSnapshot: 20,
+          lineTotal: 1000,
+        },
+        {
+          product: 'p3',
+          productNameSnapshot: 'Flora (Plastics)',
+          categorySnapshot: 'plastics',
+          varietySnapshot: '',
+          unitSnapshot: 'packet',
+          quantity: 3,
+          rateSnapshot: 40,
+          rateModeSnapshot: 'packet',
+          packetCountPerCartonSnapshot: 10,
+          lineTotal: 1200,
+        },
+      ],
+      subtotal: 12680,
+      discount: 0,
+      tax: 0,
+      total: 12680,
+      paidAmount: 2680,
+      dueAmount: 10000,
+      status: 'partial',
+      createdAt: '2026-11-30T10:00:00.000Z',
+    };
+
+    mockBillsList.mockResolvedValue({ bills: [customBill] });
+    mockBillGet.mockResolvedValue({ bill: customBill });
+
+    renderWithProviders(<BillHistory />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'View' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('श्री')).toBeInTheDocument();
+    });
+
+    const slip = screen.getByLabelText('Printable bill slip');
+    expect(slip).toHaveTextContent('श्री');
+    expect(slip).toHaveTextContent('Shreeji Paper Cups');
+    expect(slip).toHaveTextContent('Mahadev Traders');
+    expect(slip).toHaveTextContent('55ml');
+    expect(slip).toHaveTextContent('5 X 30 X 280 X 0.19');
+    expect(slip).toHaveTextContent('2 X 25 X 250 X 0.2');
+    expect(slip).toHaveTextContent('55ml Spectra');
+    expect(slip).toHaveTextContent('Flora');
+    expect(slip).not.toHaveTextContent(/Non Spectra/i);
+    expect(slip).not.toHaveTextContent(/Plastics/i);
+    expect(slip).not.toHaveTextContent(/Paid/i);
+    expect(slip).not.toHaveTextContent(/Due/i);
+    expect(slip).toHaveTextContent('12,680.00');
+
+    expect(screen.getByRole('button', { name: /Download PDF/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Image/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy Image/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /WhatsApp/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Detailed Slip' }));
+    const detailedSlip = screen.getByLabelText('Printable bill slip');
+    expect(detailedSlip).toHaveTextContent('Paid');
+    expect(detailedSlip).toHaveTextContent('Due');
+  });
+
+  it('NewBill hides Rate Unit dropdown, auto-fills customer previous billed rate, and validates against base rate', async () => {
+    const user = userEvent.setup();
+    mockCustomersList.mockResolvedValue({
+      customers: [{ id: 'c1', name: 'Mahadev Traders', phone: '9876543210', currentDue: 0, rateOverrides: [] }],
+    });
+    mockProductsList.mockResolvedValue({
+      products: [
+        {
+          id: 'p1',
+          name: 'Paper Cup',
+          category: 'non-spectra',
+          variety: '110',
+          displayName: 'Paper Cup (Non Spectra / 110ml)',
+          rate: 0.19,
+          rateMode: 'piece',
+          currentStock: 20,
+        },
+      ],
+    });
+    mockSettingsGet.mockResolvedValue({ settings: { defaultDiscount: 0, defaultTax: 0 } });
+    mockBillCustomerLastRates.mockResolvedValue({
+      lastRates: {
+        p1: { product: 'p1', rate: 0.23, rateMode: 'piece', billNumber: 'FL-00012' },
+      },
+    });
+
+    renderWithProviders(<NewBill />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: 'Mahadev Traders' })).toBeInTheDocument();
+    });
+
+    expect(screen.queryByLabelText(/Rate Unit/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/^Customer$/i), 'c1');
+    await waitFor(() => {
+      expect(mockBillCustomerLastRates).toHaveBeenCalledWith('c1');
+    });
+
+    await user.selectOptions(screen.getByLabelText(/^Product$/i), 'p1');
+    expect(screen.getByLabelText(/Billing Rate/i)).toHaveValue(0.23);
+    expect(screen.getByText(/0\.23 \(FL-00012\)/i)).toBeInTheDocument();
+
+    const rateInput = screen.getByLabelText(/Billing Rate/i);
+    await user.clear(rateInput);
+    await user.type(rateInput, '0.15');
+    await user.type(screen.getByLabelText(/^Cartons$/i), '2');
+    await user.type(screen.getByLabelText(/Pcs \/ Packet/i), '300');
+    await user.click(screen.getByRole('button', { name: /^Add$/i }));
+
+    expect(screen.getAllByText(/Rate cannot be less than base rate \(0\.19\)/i).length).toBeGreaterThan(0);
   });
 });

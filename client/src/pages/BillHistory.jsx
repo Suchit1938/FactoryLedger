@@ -1,104 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, Printer, RotateCcw, X, XCircle } from 'lucide-react';
+import { Eye, RotateCcw, X, XCircle } from 'lucide-react';
 import { billApi } from '../services/api';
+import BillSlipViewer from '../components/BillSlipViewer.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
-
-function money(value) {
-  return Number(value || 0).toLocaleString('en-IN', {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  });
-}
-
-function BillSlip({ bill }) {
-  if (!bill) {
-    return null;
-  }
-
-  const company = bill.companySnapshot || {};
-
-  return (
-    <section className="bill-slip" aria-label="Printable bill slip">
-      <div className="bill-slip-header">
-        <div className="bill-brand-line">
-          {company.logoUrl ? <img alt="" src={company.logoUrl} /> : null}
-          <div>
-            <strong>{company.companyName || 'FactoryLedger'}</strong>
-            <span>{company.billTitle || 'Paper Tea Cup Bill'}</span>
-            {company.phone ? <span>{company.phone}</span> : null}
-          </div>
-        </div>
-        <div>
-          <strong>{bill.billNumber}</strong>
-          <span>{new Date(bill.createdAt).toLocaleString()}</span>
-          {bill.status === 'cancelled' ? <span className="amount-due">Cancelled</span> : null}
-        </div>
-      </div>
-
-      {company.address ? (
-        <div className="bill-party">
-          <span>Company Address</span>
-          <p>{company.address}</p>
-        </div>
-      ) : null}
-
-      <div className="bill-party">
-        <span>Customer</span>
-        <strong>{bill.customerNameSnapshot}</strong>
-        <p>{bill.customerPhoneSnapshot}</p>
-      </div>
-
-      {bill.cancelReason ? (
-        <div className="bill-party">
-          <span>Cancel Reason</span>
-          <p>{bill.cancelReason}</p>
-        </div>
-      ) : null}
-
-      <table>
-        <thead>
-          <tr>
-            <th>Product</th>
-            <th>Pcs/Packet</th>
-            <th>Rate</th>
-            <th>Cartons</th>
-            <th>Packets/Carton</th>
-            <th>Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bill.items.map((item) => (
-            <tr key={`${item.product}-${item.unitSnapshot}`}>
-              <td>{item.productNameSnapshot}</td>
-              <td>{item.unitSnapshot || '-'}</td>
-              <td>{money(item.rateSnapshot)} / {item.rateModeSnapshot === 'piece' ? 'piece' : 'packet'}</td>
-              <td>{money(item.quantity)}</td>
-              <td>{money(item.packetCountPerCartonSnapshot || 1)}</td>
-              <td>{money(item.lineTotal)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <div className="bill-totals">
-        <span>Subtotal</span>
-        <strong>{money(bill.subtotal)}</strong>
-        <span>Discount</span>
-        <strong>{money(bill.discount)}</strong>
-        <span>Tax</span>
-        <strong>{money(bill.tax)}</strong>
-        <span>Total</span>
-        <strong>{money(bill.total)}</strong>
-        <span>Paid</span>
-        <strong>{money(bill.paidAmount)}</strong>
-        <span>Due</span>
-        <strong>{money(bill.dueAmount)}</strong>
-      </div>
-
-      {company.footerNote ? <p className="bill-footer-note">{company.footerNote}</p> : null}
-    </section>
-  );
-}
+import { formatMoney as money } from '../utils/formatters.js';
 
 function BillHistory() {
   const toast = useToast();
@@ -305,36 +210,36 @@ function BillHistory() {
                 </button>
               </div>
 
-              <div className="quick-actions">
-                <button className="btn-with-icon" type="button" onClick={() => {
-                  toast.info('Opening print dialog for this bill.');
-                  window.print();
-                }}>
-                  <Printer size={16} aria-hidden="true" />
-                  Print / PDF
-                </button>
-                {selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
-                  <button className="btn-danger-soft btn-with-icon" disabled={isCancelling} type="button" onClick={handleCancelBill}>
-                    <XCircle size={16} aria-hidden="true" />
-                    {isCancelling ? 'Cancelling...' : 'Cancel bill'}
-                  </button>
-                ) : null}
-              </div>
-
-              {selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
-                <label className="cancel-reason-field">
-                  Cancel reason
-                  <textarea
-                    maxLength="500"
-                    onChange={(event) => setCancelReason(event.target.value)}
-                    placeholder="Required before cancelling this bill"
-                    rows="2"
-                    value={cancelReason}
-                  />
-                </label>
-              ) : null}
-
-              <BillSlip bill={selectedBill} />
+              <BillSlipViewer
+                bill={selectedBill}
+                extraActions={
+                  selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
+                    <button
+                      className="btn-danger-soft btn-with-icon"
+                      disabled={isCancelling}
+                      type="button"
+                      onClick={handleCancelBill}
+                    >
+                      <XCircle size={16} aria-hidden="true" />
+                      {isCancelling ? 'Cancelling...' : 'Cancel bill'}
+                    </button>
+                  ) : null
+                }
+                beforeSlip={
+                  selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
+                    <label className="cancel-reason-field">
+                      Cancel reason
+                      <textarea
+                        maxLength="500"
+                        onChange={(event) => setCancelReason(event.target.value)}
+                        placeholder="Required before cancelling this bill"
+                        rows="2"
+                        value={cancelReason}
+                      />
+                    </label>
+                  ) : null
+                }
+              />
             </section>
           </div>
         </div>

@@ -120,6 +120,25 @@ test('customers API handles CRUD, duplicate phone rejection, and soft deactivati
   const duplicate = await createCustomer({ name: 'Another Buyer', phone: '98765 43210' });
   assert.equal(duplicate.status, 409);
 
+  const duplicateWithCountryCode = await createCustomer({ name: 'Another Buyer 2', phone: '+91 98765 43210' });
+  assert.equal(duplicateWithCountryCode.status, 409);
+
+  const cupProduct = await createProduct({ category: 'spectra', variety: '55', rateMode: 'piece', rate: 0.45 });
+  assert.equal(cupProduct.status, 201);
+
+  const updated = await request(app)
+    .put(`/api/customers/${created.body.customer.id}`)
+    .set('Authorization', authHeader)
+    .send({
+      name: 'Sharma Traders Updated',
+      phone: '9876543210',
+      openingDue: 999,
+      rateOverrides: [{ category: 'spectra', variety: '55', rate: 0.4255, rateMode: 'piece' }],
+    });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.customer.openingDue, 250);
+  assert.equal(updated.body.customer.rateOverrides[0].rate, 0.4255);
+
   const list = await request(app)
     .get('/api/customers')
     .query({ search: 'Sharma', status: 'active' })
@@ -132,6 +151,10 @@ test('customers API handles CRUD, duplicate phone rejection, and soft deactivati
     .set('Authorization', authHeader);
   assert.equal(deactivated.status, 200);
   assert.equal(deactivated.body.customer.isActive, false);
+
+  const inactiveDuplicate = await createCustomer({ name: 'Reactivate Check', phone: '9876543210' });
+  assert.equal(inactiveDuplicate.status, 409);
+  assert.match(inactiveDuplicate.body.message, /inactive customer/i);
 });
 
 test('products API validates stock rules, tracks movements, and blocks inactive stock-in', async () => {
@@ -364,4 +387,236 @@ test('payments API allocates FIFO across oldest unpaid bills and updates reports
   assert.equal(dashboard.status, 200);
   assert.equal(dashboard.body.metrics.totalOutstanding, 150);
   assert.equal(dashboard.body.metrics.todaySales, 500);
+});
+
+test('suppliers, purchases, stock-in party/rate, and supplier payments/dues work end-to-end', async () => {
+  const productRes = await createProduct({
+    name: 'Paper Tea Cup',
+    category: 'spectra',
+    variety: '85',
+    rate: 0.5,
+    currentStock: 5,
+  });
+  assert.equal(productRes.status, 201);
+  const productId = productRes.body.product.id;
+
+  const supplierRes = await request(app)
+    .post('/api/suppliers')
+    .set('Authorization', authHeader)
+    .send({
+      name: 'Kaveri Paper Mills',
+      phone: '9876501234',
+      openingDue: 100,
+    });
+  assert.equal(supplierRes.status, 201);
+  const supplierId = supplierRes.body.supplier.id;
+  assert.equal(supplierRes.body.supplier.currentDue, 100);
+
+  const dupSupplier = await request(app)
+    .post('/api/suppliers')
+    .set('Authorization', authHeader)
+    .send({ name: 'Dup Party', phone: '9876501234' });
+  assert.equal(dupSupplier.status, 409);
+
+  const purchase1 = await request(app)
+    .post('/api/purchases')
+    .set('Authorization', authHeader)
+    .send({
+      supplier: supplierId,
+      supplierBillNumber: 'INV-101',
+      items: [{ product: productId, quantity: 4, rate: 500, rateMode: 'carton' }],
+      paidAmount: 500,
+    });
+  assert.equal(purchase1.status, 201);
+  assert.equal(purchase1.body.purchase.total, 2000);
+  assert.equal(purchase1.body.purchase.dueAmount, 1500);
+  assert.equal(purchase1.body.purchase.status, 'partial');
+
+  const purchase2 = await request(app)
+    .post('/api/purchases')
+    .set('Authorization', authHeader)
+    .send({
+      supplier: supplierId,
+      items: [{ product: productId, quantity: 2, rate: 550, rateMode: 'carton' }],
+      paidAmount: 0,
+    });
+  assert.equal(purchase2.status, 201);
+  assert.equal(purchase2.body.purchase.total, 1100);
+  assert.equal(purchase2.body.purchase.status, 'unpaid');
+
+  const productAfter = await request(app).get(`/api/products/${productId}`).set('Authorization', authHeader);
+  assert.equal(productAfter.status, 200);
+  assert.equal(productAfter.body.product.currentStock, 11);
+  assert.equal(productAfter.body.movements[0].partyName, 'Kaveri Paper Mills');
+  assert.equal(productAfter.body.movements[0].buyingRate, 550);
+
+  const supplierAfter = await request(app).get(`/api/suppliers/${supplierId}`).set('Authorization', authHeader);
+  assert.equal(supplierAfter.status, 200);
+  assert.equal(supplierAfter.body.supplier.currentDue, 2700);
+  assert.equal(supplierAfter.body.supplier.buyingRates[0].rate, 550);
+
+  const overpay = await request(app)
+    .post('/api/supplier-payments')
+    .set('Authorization', authHeader)
+    .send({ supplier: supplierId, amount: 3000, method: 'bank' });
+  assert.equal(overpay.status, 400);
+
+  const payRes = await request(app)
+    .post('/api/supplier-payments')
+    .set('Authorization', authHeader)
+    .send({ supplier: supplierId, amount: 1800, method: 'bank', note: 'NEFT settled' });
+  assert.equal(payRes.status, 201);
+  assert.equal(payRes.body.payment.allocations.length, 2);
+  assert.equal(payRes.body.payment.allocations[0].amount, 1500);
+  assert.equal(payRes.body.payment.allocations[1].amount, 300);
+
+  const duesRes = await request(app).get('/api/supplier-payments/dues').set('Authorization', authHeader);
+  assert.equal(duesRes.status, 200);
+  assert.equal(duesRes.body.dues.length, 1);
+  assert.equal(duesRes.body.dues[0].currentDue, 900);
+  assert.equal(duesRes.body.dues[0].unpaidPurchases, 1);
+
+  const dashboard = await request(app).get('/api/reports/dashboard').set('Authorization', authHeader);
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.body.metrics.totalSupplierPayable, 900);
+
+  // Create an unpaid purchase and cancel it cleanly
+  const purchase3 = await request(app)
+    .post('/api/purchases')
+    .set('Authorization', authHeader)
+    .send({
+      supplier: supplierId,
+      items: [{ product: productId, quantity: 3, rate: 550, rateMode: 'carton' }],
+      paidAmount: 0,
+    });
+  assert.equal(purchase3.status, 201);
+
+  const cancelRes = await request(app)
+    .patch(`/api/purchases/${purchase3.body.purchase.id}/cancel`)
+    .set('Authorization', authHeader)
+    .send({ reason: 'Wrong entry' });
+  assert.equal(cancelRes.status, 200);
+  assert.equal(cancelRes.body.purchase.status, 'cancelled');
+
+  const productAfterCancel = await request(app).get(`/api/products/${productId}`).set('Authorization', authHeader);
+  assert.equal(productAfterCancel.body.product.currentStock, 11);
+});
+
+test('bills API allows multiple lines of the same product with combined stock validation and cancel restore', async () => {
+  const customerRes = await createCustomer();
+  const customerId = customerRes.body.customer.id;
+  const productRes = await createProduct({
+    name: 'Paper Cup',
+    category: 'non-spectra',
+    variety: '55',
+    rateMode: 'piece',
+    rate: 0.19,
+    currentStock: 8,
+  });
+  const productId = productRes.body.product.id;
+
+  // Combined quantity (5 + 4 = 9) exceeds stock (8) -> should fail without deducting stock
+  const overStock = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [
+        { product: productId, quantity: 5, packagingSize: 280, packetCountPerCarton: 30, rate: 0.19, rateMode: 'piece' },
+        { product: productId, quantity: 4, packagingSize: 250, packetCountPerCarton: 25, rate: 0.2, rateMode: 'piece' },
+      ],
+      paidAmount: 0,
+    });
+  assert.equal(overStock.status, 400);
+
+  const stockAfterFail = await request(app).get(`/api/products/${productId}`).set('Authorization', authHeader);
+  assert.equal(stockAfterFail.body.product.currentStock, 8);
+
+  // Combined quantity (5 + 2 = 7) fits within stock (8)
+  const multiLineBill = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [
+        { product: productId, quantity: 5, packagingSize: 280, packetCountPerCarton: 30, rate: 0.19, rateMode: 'piece' },
+        { product: productId, quantity: 2, packagingSize: 250, packetCountPerCarton: 25, rate: 0.2, rateMode: 'piece' },
+      ],
+      paidAmount: 0,
+    });
+  assert.equal(multiLineBill.status, 201, JSON.stringify(multiLineBill.body));
+  assert.equal(multiLineBill.body.bill.items.length, 2);
+  // 5*30*280*0.19 = 7980; 2*25*250*0.2 = 2500 -> total = 10480
+  assert.equal(multiLineBill.body.bill.total, 10480);
+
+  const stockAfterBill = await request(app).get(`/api/products/${productId}`).set('Authorization', authHeader);
+  assert.equal(stockAfterBill.body.product.currentStock, 1);
+
+  const cancelMulti = await request(app)
+    .patch(`/api/bills/${multiLineBill.body.bill.id}/cancel`)
+    .set('Authorization', authHeader)
+    .send({ reason: 'Test restore' });
+  assert.equal(cancelMulti.status, 200);
+
+  const stockAfterCancel = await request(app).get(`/api/products/${productId}`).set('Authorization', authHeader);
+  assert.equal(stockAfterCancel.body.product.currentStock, 8);
+});
+
+test('bills API validates billing rate against product base rate and returns customer last billed rates', async () => {
+  const customerRes = await createCustomer();
+  const customerId = customerRes.body.customer.id;
+  const productRes = await createProduct({
+    name: 'Paper Cup',
+    category: 'non-spectra',
+    variety: '110',
+    rateMode: 'piece',
+    rate: 0.23,
+    currentStock: 10,
+  });
+  const productId = productRes.body.product.id;
+
+  // Below base rate (0.20 < 0.23) should be rejected
+  const belowBase = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [{ product: productId, quantity: 1, packagingSize: 360, packetCountPerCarton: 30, rate: 0.2, rateMode: 'piece' }],
+      paidAmount: 0,
+    });
+  assert.equal(belowBase.status, 400);
+  assert.match(belowBase.body.message, /base rate/i);
+
+  // Valid bill at 0.25
+  const bill1 = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [{ product: productId, quantity: 1, packagingSize: 360, packetCountPerCarton: 30, rate: 0.25, rateMode: 'piece' }],
+      paidAmount: 0,
+    });
+  assert.equal(bill1.status, 201);
+
+  // Cancelled bill at 0.30 should be ignored by customer-last-rates
+  const bill2Cancelled = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [{ product: productId, quantity: 1, packagingSize: 360, packetCountPerCarton: 30, rate: 0.3, rateMode: 'piece' }],
+      paidAmount: 0,
+    });
+  assert.equal(bill2Cancelled.status, 201);
+  await request(app)
+    .patch(`/api/bills/${bill2Cancelled.body.bill.id}/cancel`)
+    .set('Authorization', authHeader)
+    .send({ reason: 'Wrong rate' });
+
+  const lastRatesRes = await request(app)
+    .get(`/api/bills/customer-last-rates?customer=${customerId}`)
+    .set('Authorization', authHeader);
+  assert.equal(lastRatesRes.status, 200);
+  assert.equal(lastRatesRes.body.lastRates[productId].rate, 0.25);
+  assert.equal(lastRatesRes.body.lastRates[productId].billNumber, bill1.body.bill.billNumber);
 });
