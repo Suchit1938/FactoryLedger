@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, RotateCcw, X, XCircle } from 'lucide-react';
+import { Eye, RotateCcw, XCircle } from 'lucide-react';
 import { billApi } from '../services/api';
-import BillSlipViewer from '../components/BillSlipViewer.jsx';
+import BillDetailModal from '../components/BillDetailModal.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import { formatMoney as money } from '../utils/formatters.js';
 
@@ -195,55 +195,37 @@ function BillHistory() {
         )}
       </section>
 
-      {selectedBill ? (
-        <div className="modal-backdrop">
-          <div className="customer-detail-modal">
-            <section className="workspace-panel detail-panel">
-              <div className="detail-header">
-                <div>
-                  <span className="detail-eyebrow">Bill detail</span>
-                  <h2>{selectedBill.billNumber}</h2>
-                  <p>{selectedBill.customerNameSnapshot} / {selectedBill.customerPhoneSnapshot}</p>
-                </div>
-                <button className="icon-button" type="button" onClick={() => setSelectedBill(null)} aria-label="Close" title="Close">
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </div>
-
-              <BillSlipViewer
-                bill={selectedBill}
-                extraActions={
-                  selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
-                    <button
-                      className="btn-danger-soft btn-with-icon"
-                      disabled={isCancelling}
-                      type="button"
-                      onClick={handleCancelBill}
-                    >
-                      <XCircle size={16} aria-hidden="true" />
-                      {isCancelling ? 'Cancelling...' : 'Cancel bill'}
-                    </button>
-                  ) : null
-                }
-                beforeSlip={
-                  selectedBill.status !== 'cancelled' && selectedBill.paidAmount === 0 ? (
-                    <label className="cancel-reason-field">
-                      Cancel reason
-                      <textarea
-                        maxLength="500"
-                        onChange={(event) => setCancelReason(event.target.value)}
-                        placeholder="Required before cancelling this bill"
-                        rows="2"
-                        value={cancelReason}
-                      />
-                    </label>
-                  ) : null
-                }
+      <BillDetailModal
+        bill={selectedBill}
+        onClose={() => setSelectedBill(null)}
+        extraActions={
+          selectedBill?.status !== 'cancelled' && selectedBill?.paidAmount === 0 ? (
+            <button
+              className="btn-danger-soft btn-with-icon"
+              disabled={isCancelling}
+              type="button"
+              onClick={handleCancelBill}
+            >
+              <XCircle size={16} aria-hidden="true" />
+              {isCancelling ? 'Cancelling...' : 'Cancel bill'}
+            </button>
+          ) : null
+        }
+        beforeSlip={
+          selectedBill?.status !== 'cancelled' && selectedBill?.paidAmount === 0 ? (
+            <label className="cancel-reason-field">
+              Cancel reason
+              <textarea
+                maxLength="500"
+                onChange={(event) => setCancelReason(event.target.value)}
+                placeholder="Required before cancelling this bill"
+                rows="2"
+                value={cancelReason}
               />
-            </section>
-          </div>
-        </div>
-      ) : null}
+            </label>
+          ) : null
+        }
+      />
     </section>
   );
 }

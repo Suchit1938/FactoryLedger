@@ -466,9 +466,11 @@ test('suppliers, purchases, stock-in party/rate, and supplier payments/dues work
     .set('Authorization', authHeader)
     .send({ supplier: supplierId, amount: 1800, method: 'bank', note: 'NEFT settled' });
   assert.equal(payRes.status, 201);
+  // Opening due (100) is cleared first, then purchase1 (1500), then purchase2 (200)
+  assert.equal(payRes.body.payment.unallocatedAmount, 100);
   assert.equal(payRes.body.payment.allocations.length, 2);
   assert.equal(payRes.body.payment.allocations[0].amount, 1500);
-  assert.equal(payRes.body.payment.allocations[1].amount, 300);
+  assert.equal(payRes.body.payment.allocations[1].amount, 200);
 
   const duesRes = await request(app).get('/api/supplier-payments/dues').set('Authorization', authHeader);
   assert.equal(duesRes.status, 200);
@@ -619,4 +621,86 @@ test('bills API validates billing rate against product base rate and returns cus
   assert.equal(lastRatesRes.status, 200);
   assert.equal(lastRatesRes.body.lastRates[productId].rate, 0.25);
   assert.equal(lastRatesRes.body.lastRates[productId].billNumber, bill1.body.bill.billNumber);
+});
+
+test('payments API clears opening due first, supports settlement discount, and reverses payments cleanly', async () => {
+  const customerRes = await createCustomer({ openingDue: 100 });
+  const customerId = customerRes.body.customer.id;
+  const productRes = await createProduct({
+    rateMode: 'packet',
+    rate: 100,
+    packetCountPerCarton: 1,
+    currentStock: 10,
+  });
+  const productId = productRes.body.product.id;
+
+  const bill1 = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({ customer: customerId, items: [{ product: productId, quantity: 2, rate: 100, rateMode: 'packet' }], paidAmount: 0 });
+  const bill2 = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({ customer: customerId, items: [{ product: productId, quantity: 3, rate: 100, rateMode: 'packet' }], paidAmount: 0 });
+  assert.equal(bill1.status, 201);
+  assert.equal(bill2.status, 201);
+
+  // Total due: 100 (opening) + 200 (bill1) + 300 (bill2) = 600
+  // Pay 250 + 50 discount = 300 settled -> 100 opening due + 200 bill1
+  const pay1 = await request(app)
+    .post('/api/payments')
+    .set('Authorization', authHeader)
+    .send({ customer: customerId, amount: 250, discountAmount: 50, method: 'upi', note: 'Chhut settled' });
+  assert.equal(pay1.status, 201, JSON.stringify(pay1.body));
+  assert.equal(pay1.body.payment.amount, 250);
+  assert.equal(pay1.body.payment.discountAmount, 50);
+  assert.equal(pay1.body.payment.unallocatedAmount, 100);
+  assert.equal(pay1.body.payment.allocations.length, 1);
+  assert.equal(pay1.body.payment.allocations[0].amount, 200);
+
+  const bill1AfterPay = await request(app).get(`/api/bills/${bill1.body.bill.id}`).set('Authorization', authHeader);
+  assert.equal(bill1AfterPay.body.bill.status, 'paid');
+  assert.equal(bill1AfterPay.body.bill.dueAmount, 0);
+
+  const customerAfterPay = await request(app).get(`/api/customers/${customerId}`).set('Authorization', authHeader);
+  assert.equal(customerAfterPay.body.customer.currentDue, 300);
+
+  const dashboardAfterPay = await request(app).get('/api/reports/dashboard').set('Authorization', authHeader);
+  assert.equal(dashboardAfterPay.body.metrics.todayPaid, 250);
+  assert.equal(dashboardAfterPay.body.metrics.totalOutstanding, 300);
+
+  // Reverse requires reason
+  const missingReason = await request(app)
+    .patch(`/api/payments/${pay1.body.payment.id}/reverse`)
+    .set('Authorization', authHeader)
+    .send({ reason: '   ' });
+  assert.equal(missingReason.status, 400);
+
+  const reversed = await request(app)
+    .patch(`/api/payments/${pay1.body.payment.id}/reverse`)
+    .set('Authorization', authHeader)
+    .send({ reason: 'Wrong entry' });
+  assert.equal(reversed.status, 200);
+  assert.equal(reversed.body.payment.status, 'reversed');
+  assert.equal(reversed.body.payment.reverseReason, 'Wrong entry');
+
+  // Cannot reverse twice
+  const reverseAgain = await request(app)
+    .patch(`/api/payments/${pay1.body.payment.id}/reverse`)
+    .set('Authorization', authHeader)
+    .send({ reason: 'Duplicate' });
+  assert.equal(reverseAgain.status, 400);
+
+  // Bill 1 and customer due should be fully restored, and dashboard todayPaid returns to 0
+  const bill1AfterReverse = await request(app).get(`/api/bills/${bill1.body.bill.id}`).set('Authorization', authHeader);
+  assert.equal(bill1AfterReverse.body.bill.status, 'unpaid');
+  assert.equal(bill1AfterReverse.body.bill.paidAmount, 0);
+  assert.equal(bill1AfterReverse.body.bill.dueAmount, 200);
+
+  const customerAfterReverse = await request(app).get(`/api/customers/${customerId}`).set('Authorization', authHeader);
+  assert.equal(customerAfterReverse.body.customer.currentDue, 600);
+
+  const dashboardAfterReverse = await request(app).get('/api/reports/dashboard').set('Authorization', authHeader);
+  assert.equal(dashboardAfterReverse.body.metrics.todayPaid, 0);
+  assert.equal(dashboardAfterReverse.body.metrics.totalOutstanding, 600);
 });

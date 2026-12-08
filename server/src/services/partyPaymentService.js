@@ -18,6 +18,13 @@ function applyPaymentToDocument(doc, amount) {
   doc.status = doc.dueAmount === 0 ? 'paid' : 'partial';
 }
 
+function reversePaymentOnDocument(doc, amount) {
+  const reversedAmount = roundMoney(amount);
+  doc.paidAmount = roundMoney(Math.max(0, doc.paidAmount - reversedAmount));
+  doc.dueAmount = roundMoney(Math.min(doc.total, doc.dueAmount + reversedAmount));
+  doc.status = doc.dueAmount === 0 ? 'paid' : doc.paidAmount > 0 ? 'partial' : 'unpaid';
+}
+
 function serializePartyPayment(config, payment) {
   return {
     id: payment._id.toString(),
@@ -26,10 +33,14 @@ function serializePartyPayment(config, payment) {
     [config.partyPhoneSnapshotField]: payment[config.partyPhoneSnapshotField] || '',
     [config.docField]: payment[config.docField]?._id?.toString?.() || payment[config.docField]?.toString?.() || null,
     amount: payment.amount,
+    discountAmount: payment.discountAmount || 0,
     method: payment.method,
     note: payment.note || '',
     allocations: payment.allocations,
     unallocatedAmount: payment.unallocatedAmount,
+    status: payment.status || 'active',
+    reversedAt: payment.reversedAt || null,
+    reverseReason: payment.reverseReason || '',
     createdAt: payment.createdAt,
     updatedAt: payment.updatedAt,
   };
@@ -40,6 +51,7 @@ async function listPartyPayments(config, req, res, next) {
     const search = normalizeSearch(req.query.search);
     const partyId = optionalObjectId(req.query[config.partyField], `${config.partyTitle} id`);
     const method = String(req.query.method || '').trim().toLowerCase();
+    const status = String(req.query.status || '').trim().toLowerCase();
     const createdAt = dateRangeQuery(req.query.from, req.query.to);
     const query = {};
 
@@ -49,6 +61,12 @@ async function listPartyPayments(config, req, res, next) {
 
     if (PAYMENT_METHODS.includes(method)) {
       query.method = method;
+    }
+
+    if (status === 'active') {
+      query.status = { $ne: 'reversed' };
+    } else if (status === 'reversed') {
+      query.status = 'reversed';
     }
 
     if (createdAt) {
@@ -78,10 +96,15 @@ async function createPartyPayment(config, req, res, next) {
 
     await session.withTransaction(async () => {
       const partyId = requireObjectId(req.body[config.partyField], `${config.partyTitle} id`);
-      const docId = req.body[config.docField]
-        ? requireObjectId(req.body[config.docField], `${config.docTitle} id`)
-        : null;
+      const rawDocTarget = req.body[config.docField];
+      const isOpeningDueOnly = rawDocTarget === 'opening_due';
+      const docId =
+        rawDocTarget && !isOpeningDueOnly
+          ? requireObjectId(rawDocTarget, `${config.docTitle} id`)
+          : null;
       const amount = parseMoney(req.body.amount, 'Payment amount', { positive: true });
+      const discountAmount = parseMoney(req.body.discountAmount ?? 0, 'Settlement discount');
+      const settledAmount = roundMoney(amount + discountAmount);
       const method = String(req.body.method || 'cash').trim().toLowerCase();
 
       if (!PAYMENT_METHODS.includes(method)) {
@@ -97,12 +120,16 @@ async function createPartyPayment(config, req, res, next) {
         throw badRequest(`Payments cannot be recorded for inactive ${config.partyPlural}`);
       }
 
-      if (amount > party.currentDue) {
-        throw badRequest(`Payment cannot be greater than ${config.partyLower} due`);
+      if (settledAmount > party.currentDue) {
+        throw badRequest(
+          discountAmount > 0
+            ? `Amount plus discount cannot be greater than ${config.partyLower} due`
+            : `Payment cannot be greater than ${config.partyLower} due`
+        );
       }
 
       const allocations = [];
-      let remaining = amount;
+      let unallocatedAmount = 0;
 
       if (docId) {
         const doc = await config.DocModel.findOne({ _id: docId, [config.partyField]: party._id }).session(session);
@@ -115,18 +142,21 @@ async function createPartyPayment(config, req, res, next) {
           throw badRequest(`Selected ${config.docLower} is already paid`);
         }
 
-        if (amount > doc.dueAmount) {
-          throw badRequest(`Payment cannot be greater than selected ${config.docLower} due`);
+        if (settledAmount > doc.dueAmount) {
+          throw badRequest(
+            discountAmount > 0
+              ? `Amount plus discount cannot be greater than selected ${config.docLower} due`
+              : `Payment cannot be greater than selected ${config.docLower} due`
+          );
         }
 
-        applyPaymentToDocument(doc, amount);
+        applyPaymentToDocument(doc, settledAmount);
         await doc.save({ session });
         allocations.push({
           [config.docField]: doc._id,
           [config.allocationDocNumberField]: doc[config.docNumberField],
-          amount,
+          amount: settledAmount,
         });
-        remaining = 0;
       } else {
         const unpaidDocs = await config.DocModel.find({
           [config.partyField]: party._id,
@@ -135,20 +165,46 @@ async function createPartyPayment(config, req, res, next) {
           .sort({ createdAt: 1 })
           .session(session);
 
-        for (const doc of unpaidDocs) {
-          if (remaining <= 0) {
-            break;
+        const docDueTotal = roundMoney(unpaidDocs.reduce((sum, doc) => sum + doc.dueAmount, 0));
+        const openingDueRemaining = roundMoney(Math.max(party.currentDue - docDueTotal, 0));
+
+        if (isOpeningDueOnly) {
+          if (openingDueRemaining <= 0) {
+            throw badRequest('No opening due remaining to settle');
+          }
+          if (settledAmount > openingDueRemaining) {
+            throw badRequest(
+              discountAmount > 0
+                ? 'Amount plus discount cannot be greater than remaining opening due'
+                : 'Payment cannot be greater than remaining opening due'
+            );
+          }
+          unallocatedAmount = settledAmount;
+        } else {
+          let remaining = settledAmount;
+          const openingApplied = roundMoney(Math.min(remaining, openingDueRemaining));
+          unallocatedAmount = openingApplied;
+          remaining = roundMoney(remaining - openingApplied);
+
+          for (const doc of unpaidDocs) {
+            if (remaining <= 0) {
+              break;
+            }
+
+            const appliedAmount = roundMoney(Math.min(remaining, doc.dueAmount));
+            applyPaymentToDocument(doc, appliedAmount);
+            await doc.save({ session });
+            allocations.push({
+              [config.docField]: doc._id,
+              [config.allocationDocNumberField]: doc[config.docNumberField],
+              amount: appliedAmount,
+            });
+            remaining = roundMoney(remaining - appliedAmount);
           }
 
-          const appliedAmount = roundMoney(Math.min(remaining, doc.dueAmount));
-          applyPaymentToDocument(doc, appliedAmount);
-          await doc.save({ session });
-          allocations.push({
-            [config.docField]: doc._id,
-            [config.allocationDocNumberField]: doc[config.docNumberField],
-            amount: appliedAmount,
-          });
-          remaining = roundMoney(remaining - appliedAmount);
+          if (remaining > 0) {
+            unallocatedAmount = roundMoney(unallocatedAmount + remaining);
+          }
         }
       }
 
@@ -160,22 +216,80 @@ async function createPartyPayment(config, req, res, next) {
             [config.partyPhoneSnapshotField]: party.phone || '',
             [config.docField]: docId,
             amount,
+            discountAmount,
             method,
             note: normalizeText(req.body.note, 500, 'Note'),
             allocations,
-            unallocatedAmount: remaining,
+            unallocatedAmount,
+            status: 'active',
             createdBy: req.user._id,
           },
         ],
         { session }
       );
 
-      party.currentDue = roundMoney(party.currentDue - amount);
+      party.currentDue = roundMoney(party.currentDue - settledAmount);
       await party.save({ session });
       savedPayment = payment;
     });
 
     res.status(201).json({ payment: serializePartyPayment(config, savedPayment) });
+  } catch (error) {
+    next(error);
+  } finally {
+    await session.endSession();
+  }
+}
+
+async function reversePartyPayment(config, req, res, next) {
+  const session = await mongoose.startSession();
+
+  try {
+    let reversedPayment;
+
+    await session.withTransaction(async () => {
+      const paymentId = requireObjectId(req.params.id, 'Payment id');
+      const reason = normalizeText(req.body.reason, 500, 'Reverse reason');
+
+      if (!reason) {
+        throw badRequest('Reverse reason is required');
+      }
+
+      const payment = await config.PaymentModel.findById(paymentId).session(session);
+      if (!payment) {
+        throw httpError(404, 'Payment not found');
+      }
+
+      if (payment.status === 'reversed') {
+        throw badRequest('Payment is already reversed');
+      }
+
+      const party = await config.PartyModel.findById(payment[config.partyField]).session(session);
+      if (!party) {
+        throw httpError(404, `${config.partyTitle} not found`);
+      }
+
+      for (const allocation of payment.allocations || []) {
+        const doc = await config.DocModel.findById(allocation[config.docField]).session(session);
+        if (!doc || doc.status === 'cancelled') {
+          continue;
+        }
+        reversePaymentOnDocument(doc, allocation.amount);
+        await doc.save({ session });
+      }
+
+      const settledAmount = roundMoney(payment.amount + Number(payment.discountAmount || 0));
+      party.currentDue = roundMoney(party.currentDue + settledAmount);
+      await party.save({ session });
+
+      payment.status = 'reversed';
+      payment.reversedAt = new Date();
+      payment.reverseReason = reason;
+      await payment.save({ session });
+      reversedPayment = payment;
+    });
+
+    res.json({ payment: serializePartyPayment(config, reversedPayment) });
   } catch (error) {
     next(error);
   } finally {
@@ -244,4 +358,5 @@ module.exports = {
   createPartyPayment,
   listPartyDues,
   listPartyPayments,
+  reversePartyPayment,
 };

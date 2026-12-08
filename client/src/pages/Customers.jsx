@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Eye, Pencil, UserPlus, UserX } from 'lucide-react';
 import { billApi, customerApi, paymentApi, productApi } from '../services/api';
+import BillDetailModal from '../components/BillDetailModal.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import CustomerDetail from '../components/CustomerDetail.jsx';
 import CustomerForm from '../components/CustomerForm.jsx';
@@ -15,6 +16,7 @@ function Customers() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('active');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [selectedBill, setSelectedBill] = useState(null);
   const [customerBills, setCustomerBills] = useState([]);
   const [customerPayments, setCustomerPayments] = useState([]);
   const [editingCustomer, setEditingCustomer] = useState(null);
@@ -119,6 +121,7 @@ function Customers() {
       await customerApi.deactivate(customer.id);
       toast.success('Customer deactivated.');
       if (selectedCustomer?.id === customer.id) {
+        setSelectedBill(null);
         setSelectedCustomer(null);
       }
       setDeactivateCustomer(null);
@@ -278,22 +281,28 @@ function Customers() {
       </div>
 
       {selectedCustomer ? (
-        <div className="modal-backdrop">
+        <div className={`modal-backdrop${selectedBill ? ' print-hidden' : ''}`}>
           <div className="customer-detail-modal">
             <CustomerDetail
               bills={customerBills}
               customer={selectedCustomer}
               isLoadingLedger={isLoadingLedger}
-              onClose={() => setSelectedCustomer(null)}
+              onClose={() => {
+                setSelectedBill(null);
+                setSelectedCustomer(null);
+              }}
               onEdit={openEditForm}
               onPaymentSaved={async () => {
                 await Promise.all([loadCustomers(), loadCustomerLedger()]);
               }}
+              onViewBill={setSelectedBill}
               payments={customerPayments}
             />
           </div>
         </div>
       ) : null}
+
+      <BillDetailModal bill={selectedBill} onClose={() => setSelectedBill(null)} />
 
       {isFormOpen ? (
         <div className="modal-backdrop">

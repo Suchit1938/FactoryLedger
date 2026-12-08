@@ -1,6 +1,9 @@
 import React from 'react';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 
 function ConfirmDialog({ actionLabel, isBusy, message, onCancel, onConfirm, title }) {
+  useEscapeKey(onCancel, !isBusy);
+
   return (
     <div className="modal-backdrop">
       <section className="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">

@@ -150,7 +150,7 @@ function PartyDuesView({ config }) {
                       <div className="row-actions">
                         <Link
                           className="action-icon-btn secondary-button"
-                          to={config.paymentRoute}
+                          to={`${config.paymentRoute}?${config.rowKey}=${due[config.rowKey]}`}
                           aria-label={config.payAriaLabel}
                           title="Record payment"
                         >

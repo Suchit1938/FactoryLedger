@@ -952,22 +952,215 @@ tbody tr:hover {
 .payments-layout {
   align-items: start;
   display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.2fr);
+  gap: 16px;
+  grid-template-columns: 1fr;
   min-width: 0;
 }
 
-.payment-form-panel {
+.payment-form-panel,
+.payment-history-panel,
+.payment-receipt-panel {
   display: grid;
-  gap: 18px;
+  gap: 14px;
+}
+
+.payment-form-panel .table-header-row,
+.payment-history-panel .table-header-row,
+.payment-receipt-panel .table-header-row {
+  margin-bottom: 0;
 }
 
 .payment-receipt-panel {
-  grid-column: 1 / -1;
+  border-color: rgba(31, 95, 196, 0.28);
 }
 
 .payment-receipt {
   box-shadow: none;
+  margin: 0 auto;
+  max-width: 640px;
+  width: 100%;
+}
+
+.payment-history-panel .inline-filter-grid {
+  grid-template-columns: minmax(190px, 1.8fr) repeat(4, minmax(115px, 1fr)) auto;
+  margin-bottom: 0;
+}
+
+.amount-reversed {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.payment-section-label {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.payment-quick-picks {
+  display: grid;
+  gap: 8px;
+}
+
+.payment-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.payment-chip {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 13px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 10px;
+}
+
+.payment-chip:hover {
+  border-color: var(--primary);
+}
+
+.payment-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.payment-chip span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.payment-chip.active span {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+body.dark-theme .payment-chip.active {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+  color: #ffffff;
+}
+
+.payment-due-docs {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.payment-due-docs-header {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.payment-due-docs-header .table-link {
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.payment-doc-list {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.payment-doc-card {
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.payment-doc-card.active {
+  border-color: var(--primary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.payment-doc-select {
+  align-items: center;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 2px 4px;
+  text-align: left;
+}
+
+.payment-doc-select > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.payment-doc-select span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.payment-doc-meta {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+.payment-amount-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.payment-due-box-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.payment-allocation-preview {
+  border-top: 1px dashed var(--border);
+  grid-column: 1 / -1;
+  padding-top: 10px;
+}
+
+.payment-allocation-preview p {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.payment-allocations-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.payment-allocation-link {
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.payment-allocation-link:hover {
+  text-decoration: underline;
 }
 
 .cancel-reason-field {
@@ -1594,6 +1787,7 @@ tbody tr:hover {
 }
 
 .secondary-button,
+.row-actions .secondary-button,
 .icon-button {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1605,6 +1799,7 @@ tbody tr:hover {
 }
 
 .secondary-button:hover,
+.row-actions .secondary-button:hover,
 .icon-button:hover {
   background: var(--bg);
 }

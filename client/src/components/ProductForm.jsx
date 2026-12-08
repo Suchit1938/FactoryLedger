@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { productApi } from '../services/api';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 import { FieldError, fieldProps, touchedError } from './FieldError.jsx';
 import { useToast } from './ToastProvider.jsx';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../utils/productHelpers.js';
 
 function ProductForm({ product, onCancel, onSaved, products, idPrefix = 'product' }) {
+  useEscapeKey(onCancel);
   const toast = useToast();
   const [form, setForm] = useState(() =>
     product

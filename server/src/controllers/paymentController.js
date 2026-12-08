@@ -5,6 +5,7 @@ const {
   createPartyPayment,
   listPartyDues,
   listPartyPayments,
+  reversePartyPayment,
 } = require('../services/partyPaymentService');
 
 const customerPaymentConfig = {
@@ -29,5 +30,6 @@ const customerPaymentConfig = {
 module.exports = {
   listPayments: (req, res, next) => listPartyPayments(customerPaymentConfig, req, res, next),
   createPayment: (req, res, next) => createPartyPayment(customerPaymentConfig, req, res, next),
+  reversePayment: (req, res, next) => reversePartyPayment(customerPaymentConfig, req, res, next),
   listDues: (req, res, next) => listPartyDues(customerPaymentConfig, req, res, next),
 };

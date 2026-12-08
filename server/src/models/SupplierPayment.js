@@ -48,6 +48,12 @@ const supplierPaymentSchema = new mongoose.Schema(
       required: true,
       min: 0.01,
     },
+    discountAmount: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
     method: {
       type: String,
       enum: ['cash', 'upi', 'bank', 'cheque', 'other'],
@@ -68,6 +74,21 @@ const supplierPaymentSchema = new mongoose.Schema(
       required: true,
       default: 0,
       min: 0,
+    },
+    status: {
+      type: String,
+      enum: ['active', 'reversed'],
+      required: true,
+      default: 'active',
+    },
+    reversedAt: {
+      type: Date,
+      default: null,
+    },
+    reverseReason: {
+      type: String,
+      trim: true,
+      default: '',
     },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

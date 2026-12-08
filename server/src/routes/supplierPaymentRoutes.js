@@ -4,6 +4,7 @@ const {
   createSupplierPayment,
   listSupplierDues,
   listSupplierPayments,
+  reverseSupplierPayment,
 } = require('../controllers/supplierPaymentController');
 
 const router = express.Router();
@@ -12,6 +13,7 @@ router.use(requireAuth);
 
 router.get('/', listSupplierPayments);
 router.post('/', createSupplierPayment);
+router.patch('/:id/reverse', reverseSupplierPayment);
 router.get('/dues', listSupplierDues);
 
 module.exports = router;

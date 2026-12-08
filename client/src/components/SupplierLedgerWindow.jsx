@@ -1,9 +1,12 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { X } from 'lucide-react';
-import { formatDate, formatMoney, formatRate } from '../utils/formatters.js';
+import useEscapeKey from '../hooks/useEscapeKey.js';
+import { formatDate, formatMoney, formatPaymentAllocations, formatRate } from '../utils/formatters.js';
 
 function SupplierLedgerWindow({ supplier, purchases, payments, isLoading, onClose, onEdit }) {
+  useEscapeKey(onClose);
+
   return (
     <section className="workspace-panel customer-detail-window">
       <div className="detail-header">
@@ -39,7 +42,7 @@ function SupplierLedgerWindow({ supplier, purchases, payments, isLoading, onClos
         <Link className="btn-link" to="/new-purchase">
           New purchase
         </Link>
-        <Link className="btn-link secondary-button" to="/supplier-payments">
+        <Link className="btn-link secondary-button" to={`/supplier-payments?supplier=${supplier.id}`}>
           Record payment
         </Link>
         <button className="secondary-button" type="button" onClick={() => onEdit(supplier)}>
@@ -143,13 +146,15 @@ function SupplierLedgerWindow({ supplier, purchases, payments, isLoading, onClos
                 {payments.map((payment) => (
                   <tr key={payment.id}>
                     <td>{formatDate(payment.createdAt)}</td>
-                    <td>{formatMoney(payment.amount)}</td>
-                    <td className="text-capitalize">{payment.method}</td>
                     <td>
-                      {payment.allocations?.length
-                        ? payment.allocations.map((a) => `${a.purchaseNumberSnapshot} (${formatMoney(a.amount)})`).join(', ')
-                        : 'Opening due'}
+                      {formatMoney(payment.amount)}
+                      {Number(payment.discountAmount || 0) > 0 ? (
+                        <p className="table-subtext">Discount: {formatMoney(payment.discountAmount)}</p>
+                      ) : null}
+                      {payment.status === 'reversed' ? <span className="status-pill danger">reversed</span> : null}
                     </td>
+                    <td className="text-capitalize">{payment.method}</td>
+                    <td>{formatPaymentAllocations(payment, 'purchaseNumberSnapshot')}</td>
                     <td>{payment.note || '-'}</td>
                   </tr>
                 ))}

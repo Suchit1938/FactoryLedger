@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { supplierApi } from '../services/api';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 import { FieldError, fieldProps, touchedError } from './FieldError.jsx';
 import { useToast } from './ToastProvider.jsx';
 import {
@@ -81,6 +82,7 @@ function validateSupplierFields(form, productsById, quick = false) {
 }
 
 function SupplierForm({ supplier, onCancel, onSaved, products = [], quick = false }) {
+  useEscapeKey(onCancel);
   const toast = useToast();
   const idPrefix = quick ? 'quick-supplier' : 'supplier';
   const [form, setForm] = useState(() =>

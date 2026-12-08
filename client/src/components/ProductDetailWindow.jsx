@@ -1,11 +1,14 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 import { formatVarietyLabel } from '../utils/productHelpers.js';
 import { formatMoney as formatNumber, formatRate as formatBaseRate } from '../utils/formatters.js';
 
 const formatRate = (value) => formatBaseRate(value, 4);
 
 function ProductDetailWindow({ detail, isLoading, onClose, onEdit, onStockIn }) {
+  useEscapeKey(onClose);
+
   const product = detail?.product;
   const movements = detail?.movements || [];
 

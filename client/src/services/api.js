@@ -112,6 +112,10 @@ export const paymentApi = {
     const response = await api.post('/payments', payload);
     return response.data;
   },
+  async reverse(id, payload) {
+    const response = await api.patch(`/payments/${id}/reverse`, payload);
+    return response.data;
+  },
   async dues(params = {}) {
     const response = await api.get('/payments/dues', { params });
     return response.data;
@@ -205,6 +209,10 @@ export const supplierPaymentApi = {
   },
   async create(payload) {
     const response = await api.post('/supplier-payments', payload);
+    return response.data;
+  },
+  async reverse(id, payload) {
+    const response = await api.patch(`/supplier-payments/${id}/reverse`, payload);
     return response.data;
   },
   async dues(params = {}) {

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Eye, PackagePlus, Printer, RotateCcw, X, XCircle } from 'lucide-react';
 import { purchaseApi } from '../services/api';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 import PurchaseSlip from '../components/PurchaseSlip.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import { formatMoney as money } from '../utils/formatters.js';
@@ -18,6 +19,8 @@ function PurchaseHistory() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEscapeKey(() => setSelectedPurchase(null), Boolean(selectedPurchase));
 
   async function loadPurchases() {
     setIsLoading(true);

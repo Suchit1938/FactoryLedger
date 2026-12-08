@@ -21,7 +21,11 @@
   .bill-viewer-toolbar,
   .cancel-reason-field,
   .detail-header > button,
-  .workspace-panel > .table-header-row button {
+  .workspace-panel > .table-header-row button,
+  .payment-form-panel,
+  .payment-history-panel,
+  .payment-receipt-actions,
+  .print-hidden {
     display: none !important;
   }
 

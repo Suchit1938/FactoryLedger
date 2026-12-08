@@ -15,7 +15,7 @@ const customerPaymentsConfig = {
   selectPartyError: 'Select a customer before saving payment',
   docField: 'bill',
   docLabel: 'Apply to bill',
-  docPlaceholder: 'Select how to apply payment',
+  docPlaceholder: 'Auto-apply (Opening due first)',
   summaryDueLabel: 'Customer due',
   summaryDocDueLabel: 'Selected bill due',
   savedReceiptHeading: 'Saved receipt',
@@ -39,11 +39,13 @@ const customerPaymentsConfig = {
   saveSuccess: 'Payment saved and dues updated.',
   saveError: 'Unable to save payment',
   formatPartyOption: (customer) => customer.name,
-  formatDocOption: (bill) => bill.billNumber,
+  formatDocOption: (bill, money) => `${bill.billNumber} (Due: ${money(bill.dueAmount)})`,
   listParties: async () => (await customerApi.list({ status: 'active' })).customers,
   listPayments: async (params) => (await paymentApi.list(params)).payments,
   listDueDocs: async (customerId) => (await billApi.list({ customer: customerId, status: 'due' })).bills,
+  getDoc: async (billId) => (await billApi.get(billId)).bill,
   createPayment: (payload) => paymentApi.create(payload),
+  reversePayment: (id, payload) => paymentApi.reverse(id, payload),
 };
 
 function Payments() {

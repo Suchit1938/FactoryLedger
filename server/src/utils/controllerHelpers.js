@@ -107,7 +107,7 @@ async function summarizePartyActivity({
       },
     ]),
     PaymentModel.aggregate([
-      { $match: { [partyField]: { $in: partyIds } } },
+      { $match: { [partyField]: { $in: partyIds }, status: { $ne: 'reversed' } } },
       {
         $group: {
           _id: `$${partyField}`,

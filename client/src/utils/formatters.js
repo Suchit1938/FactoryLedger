@@ -50,3 +50,14 @@ export function billLedgerStatus(bill) {
 
   return bill.status;
 }
+
+export function formatPaymentAllocations(payment, docNumberField) {
+  const parts = [];
+  if (Number(payment?.unallocatedAmount || 0) > 0) {
+    parts.push(`Opening due: ${formatMoney(payment.unallocatedAmount)}`);
+  }
+  for (const allocation of payment?.allocations || []) {
+    parts.push(`${allocation[docNumberField]}: ${formatMoney(allocation.amount)}`);
+  }
+  return parts.length > 0 ? parts.join(', ') : 'Opening due';
+}

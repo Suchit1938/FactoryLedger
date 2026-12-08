@@ -79,8 +79,11 @@ function serializePayment(payment) {
     customerNameSnapshot: payment.customerNameSnapshot,
     customerPhoneSnapshot: payment.customerPhoneSnapshot,
     amount: payment.amount,
+    discountAmount: payment.discountAmount || 0,
     method: payment.method,
+    status: payment.status || 'active',
     allocations: payment.allocations,
+    unallocatedAmount: payment.unallocatedAmount || 0,
     createdAt: payment.createdAt,
   };
 }
@@ -115,7 +118,7 @@ async function getDashboard(req, res, next) {
         .sort({ currentStock: 1, category: 1, variety: 1 })
         .limit(8),
       Bill.find({}).sort({ createdAt: -1 }).limit(6),
-      Payment.find({}).sort({ createdAt: -1 }).limit(6),
+      Payment.find({ status: { $ne: 'reversed' } }).sort({ createdAt: -1 }).limit(6),
       Bill.aggregate([
         { $match: { createdAt: { $gte: trendStart, $lte: todayEnd } } },
         {
@@ -129,7 +132,7 @@ async function getDashboard(req, res, next) {
         { $sort: { _id: 1 } },
       ]),
       Payment.aggregate([
-        { $match: { createdAt: { $gte: trendStart, $lte: todayEnd } } },
+        { $match: { status: { $ne: 'reversed' }, createdAt: { $gte: trendStart, $lte: todayEnd } } },
         {
           $group: {
             _id: { $dateToString: { date: '$createdAt', format: '%Y-%m-%d' } },
@@ -140,11 +143,11 @@ async function getDashboard(req, res, next) {
         { $sort: { _id: 1 } },
       ]),
       Payment.aggregate([
-        { $match: { createdAt: { $gte: todayStart, $lte: todayEnd } } },
+        { $match: { status: { $ne: 'reversed' }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
         { $group: { _id: null, paid: { $sum: '$amount' }, payments: { $sum: 1 } } },
       ]),
       Payment.aggregate([
-        { $match: { createdAt: { $gte: todayStart, $lte: todayEnd } } },
+        { $match: { status: { $ne: 'reversed' }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
         {
           $group: {
             _id: '$method',

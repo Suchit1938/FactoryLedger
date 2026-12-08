@@ -28,12 +28,14 @@ const mockBillCustomerLastRates = vi.fn();
 const mockBillCancel = vi.fn();
 const mockPaymentsList = vi.fn();
 const mockPaymentsCreate = vi.fn();
+const mockPaymentsReverse = vi.fn();
 const mockReportSales = vi.fn();
 const mockSuppliersList = vi.fn();
 const mockPurchasesList = vi.fn();
 const mockPurchasesCreate = vi.fn();
 const mockSupplierPaymentsList = vi.fn();
 const mockSupplierPaymentsCreate = vi.fn();
+const mockSupplierPaymentsReverse = vi.fn();
 
 vi.mock('../services/api', () => ({
   settingsApi: {
@@ -59,6 +61,7 @@ vi.mock('../services/api', () => ({
   paymentApi: {
     list: (...args) => mockPaymentsList(...args),
     create: (...args) => mockPaymentsCreate(...args),
+    reverse: (...args) => mockPaymentsReverse(...args),
     dues: vi.fn(),
   },
   reportApi: {
@@ -83,6 +86,7 @@ vi.mock('../services/api', () => ({
   supplierPaymentApi: {
     list: (...args) => mockSupplierPaymentsList(...args),
     create: (...args) => mockSupplierPaymentsCreate(...args),
+    reverse: (...args) => mockSupplierPaymentsReverse(...args),
     dues: vi.fn(),
   },
   setAuthToken: vi.fn(),
@@ -92,9 +96,9 @@ vi.mock('../services/api', () => ({
   },
 }));
 
-function renderWithProviders(ui) {
+function renderWithProviders(ui, initialEntries) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={initialEntries}>
       <ToastProvider>{ui}</ToastProvider>
     </MemoryRouter>
   );
@@ -612,5 +616,294 @@ describe('Core pages behavior and GST removal', () => {
     await user.click(screen.getByRole('button', { name: /^Add$/i }));
 
     expect(screen.getAllByText(/Rate cannot be less than base rate \(0\.19\)/i).length).toBeGreaterThan(0);
+  });
+
+  it('Customers View Previous bills opens and displays the bill slip for paid and unpaid bills', async () => {
+    const user = userEvent.setup();
+    const customer = {
+      id: 'c1',
+      name: 'Mahadev Traders',
+      phone: '9876543210',
+      address: 'Plot 8',
+      openingDue: 0,
+      currentDue: 100,
+      notes: '',
+      rateOverrides: [],
+      isActive: true,
+      totalBills: 2,
+    };
+    const paidBill = {
+      id: 'b1',
+      billNumber: 'FL-00010',
+      customer: 'c1',
+      customerNameSnapshot: 'Mahadev Traders',
+      customerPhoneSnapshot: '9876543210',
+      companySnapshot: { companyName: 'Shreeji Paper Cups' },
+      items: [
+        {
+          product: 'p1',
+          productNameSnapshot: 'Paper Cup (Spectra / 55ml)',
+          categorySnapshot: 'spectra',
+          varietySnapshot: '55',
+          unitSnapshot: '200 pcs',
+          quantity: 1,
+          rateSnapshot: 0.25,
+          rateModeSnapshot: 'piece',
+          packetCountPerCartonSnapshot: 20,
+          lineTotal: 1000,
+        },
+      ],
+      subtotal: 1000,
+      discount: 0,
+      tax: 0,
+      total: 1000,
+      paidAmount: 1000,
+      dueAmount: 0,
+      status: 'paid',
+      createdAt: '2026-11-30T10:00:00.000Z',
+    };
+    const unpaidBill = {
+      ...paidBill,
+      id: 'b2',
+      billNumber: 'FL-00011',
+      total: 100,
+      subtotal: 100,
+      paidAmount: 0,
+      dueAmount: 100,
+      status: 'unpaid',
+    };
+
+    mockCustomersList.mockResolvedValue({ customers: [customer] });
+    mockProductsList.mockResolvedValue({ products: [] });
+    mockBillsList.mockResolvedValue({ bills: [unpaidBill, paidBill] });
+    mockPaymentsList.mockResolvedValue({ payments: [] });
+
+    renderWithProviders(<Customers />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'View' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Previous bills')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'View FL-00010' })).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('button', { name: 'Pay' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'View FL-00010' }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Printable bill slip')).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('Printable bill slip')).toHaveTextContent('55ml Spectra');
+    expect(screen.getByLabelText('Printable bill slip')).toHaveTextContent('1,000.00');
+
+    const closeButtons = screen.getAllByRole('button', { name: 'Close' });
+    await user.click(closeButtons[closeButtons.length - 1]);
+
+    expect(screen.queryByLabelText('Printable bill slip')).not.toBeInTheDocument();
+    expect(screen.getByText('Previous bills')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'FL-00011' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Printable bill slip')).toHaveTextContent('100.00');
+    });
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Printable bill slip')).not.toBeInTheDocument();
+    expect(screen.getByText('Previous bills')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Pay' }));
+    expect(screen.getByText(/Pay bill FL-00011/i)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/Pay bill FL-00011/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Previous bills')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Previous bills')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Add customer/i }));
+    expect(screen.getByRole('button', { name: 'Save customer' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Save customer' })).not.toBeInTheDocument();
+  });
+
+  it('Payments page preselects customer from query params, previews allocation, saves receipt, and opens bill & receipt modals with Esc', async () => {
+    const user = userEvent.setup();
+    const customer = { id: 'c1', name: 'Sharma Traders', phone: '9876543210', currentDue: 700 };
+    const unpaidBill = {
+      id: 'b1',
+      billNumber: 'FL-00021',
+      customer: 'c1',
+      customerNameSnapshot: 'Sharma Traders',
+      customerPhoneSnapshot: '9876543210',
+      companySnapshot: { companyName: 'Shreeji Paper Cups' },
+      items: [
+        {
+          product: 'p1',
+          productNameSnapshot: 'Paper Cup (Spectra / 55ml)',
+          categorySnapshot: 'spectra',
+          varietySnapshot: '55',
+          unitSnapshot: '200 pcs',
+          quantity: 1,
+          rateSnapshot: 0.25,
+          rateModeSnapshot: 'piece',
+          packetCountPerCartonSnapshot: 20,
+          lineTotal: 500,
+        },
+      ],
+      subtotal: 500,
+      discount: 0,
+      tax: 0,
+      total: 500,
+      paidAmount: 0,
+      dueAmount: 500,
+      status: 'unpaid',
+      createdAt: '2026-11-28T10:00:00.000Z',
+    };
+    const savedPayment = {
+      id: 'pay-new',
+      customer: 'c1',
+      customerNameSnapshot: 'Sharma Traders',
+      customerPhoneSnapshot: '9876543210',
+      amount: 700,
+      method: 'upi',
+      note: 'UTR-991',
+      allocations: [{ bill: 'b1', billNumberSnapshot: 'FL-00021', amount: 500 }],
+      unallocatedAmount: 200,
+      discountAmount: 0,
+      status: 'active',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+
+    mockSettingsGet.mockResolvedValue({ settings: { companyName: 'Shreeji Paper Cups' } });
+    mockCustomersList.mockResolvedValue({ customers: [customer] });
+    mockBillsList.mockResolvedValue({ bills: [unpaidBill] });
+    mockPaymentsList
+      .mockResolvedValueOnce({ payments: [] })
+      .mockResolvedValueOnce({ payments: [savedPayment] });
+    mockPaymentsCreate.mockResolvedValue({ payment: savedPayment });
+    mockBillGet.mockResolvedValue({ bill: unpaidBill });
+
+    renderWithProviders(<Payments />, ['/payments?customer=c1']);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Customer$/i)).toHaveValue('c1');
+      expect(screen.getByText(/Unpaid records \(1\)/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Full (700.00)' }));
+    expect(screen.getByText(/Opening due: 200\.00 · FL-00021: 500\.00/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getAllByLabelText(/^Method$/i)[0], 'upi');
+    await user.click(screen.getByRole('button', { name: 'Save payment' }));
+
+    await waitFor(() => {
+      expect(mockPaymentsCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customer: 'c1',
+          amount: 700,
+          method: 'upi',
+        })
+      );
+      expect(screen.getByLabelText('Printable payment receipt')).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('Printable payment receipt')).toHaveTextContent('Shreeji Paper Cups');
+    expect(screen.getByLabelText('Printable payment receipt')).toHaveTextContent('Opening due: 200.00, FL-00021: 500.00');
+
+    await user.click(screen.getByRole('button', { name: /FL-00021: 500\.00/i }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Printable bill slip')).toBeInTheDocument();
+    });
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByLabelText('Printable bill slip')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'View receipt for Sharma Traders' }));
+    expect(screen.getAllByLabelText('Printable payment receipt').length).toBeGreaterThan(0);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+  });
+
+  it('Payments page supports settlement discount round-off and reverses payment with reason', async () => {
+    const user = userEvent.setup();
+    const customer = { id: 'c1', name: 'Mahadev Traders', phone: '9876543210', currentDue: 782 };
+    const unpaidBill = {
+      id: 'b1',
+      billNumber: 'FL-00030',
+      customer: 'c1',
+      total: 782,
+      dueAmount: 782,
+      status: 'unpaid',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    const settledPayment = {
+      id: 'pay-disc',
+      customer: 'c1',
+      customerNameSnapshot: 'Mahadev Traders',
+      customerPhoneSnapshot: '9876543210',
+      amount: 700,
+      discountAmount: 82,
+      method: 'cash',
+      allocations: [{ bill: 'b1', billNumberSnapshot: 'FL-00030', amount: 782 }],
+      unallocatedAmount: 0,
+      status: 'active',
+      createdAt: '2026-12-02T10:00:00.000Z',
+    };
+    const reversedPayment = {
+      ...settledPayment,
+      status: 'reversed',
+      reverseReason: 'Cheque bounced',
+    };
+
+    mockSettingsGet.mockResolvedValue({ settings: { companyName: 'CupWorks' } });
+    mockCustomersList.mockResolvedValue({ customers: [customer] });
+    mockBillsList.mockResolvedValue({ bills: [unpaidBill] });
+    mockPaymentsList.mockResolvedValue({ payments: [] });
+    mockPaymentsCreate.mockResolvedValue({ payment: settledPayment });
+    mockPaymentsReverse.mockResolvedValue({ payment: reversedPayment });
+
+    renderWithProviders(<Payments />, ['/payments?customer=c1']);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Customer$/i)).toHaveValue('c1');
+      expect(mockPaymentsList).toHaveBeenCalledTimes(1);
+    });
+
+    mockPaymentsList.mockResolvedValue({ payments: [settledPayment] });
+
+    await user.type(screen.getByLabelText(/^Amount$/i), '700');
+    await user.click(screen.getByRole('button', { name: /Round off remaining \(82\.00\)/i }));
+    expect(screen.getByLabelText(/Settlement discount/i)).toHaveValue(82);
+
+    await user.click(screen.getByRole('button', { name: 'Save payment' }));
+
+    await waitFor(() => {
+      expect(mockPaymentsCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customer: 'c1',
+          amount: 700,
+          discountAmount: 82,
+        })
+      );
+      expect(screen.getByRole('button', { name: 'View receipt for Mahadev Traders' })).toBeInTheDocument();
+    });
+
+    mockPaymentsList.mockResolvedValue({ payments: [reversedPayment] });
+
+    await user.click(screen.getByRole('button', { name: 'View receipt for Mahadev Traders' }));
+    await user.type(screen.getByPlaceholderText(/Required before reversing/i), 'Cheque bounced');
+    await user.click(screen.getByRole('button', { name: 'Reverse payment' }));
+
+    await waitFor(() => {
+      expect(mockPaymentsReverse).toHaveBeenCalledWith('pay-disc', { reason: 'Cheque bounced' });
+    });
+    expect(screen.getAllByText('reversed').length).toBeGreaterThan(0);
   });
 });

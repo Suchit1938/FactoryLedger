@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { Eye, X } from 'lucide-react';
 import { paymentApi } from '../services/api';
+import useEscapeKey from '../hooks/useEscapeKey.js';
+import BillDetailModal from './BillDetailModal.jsx';
 import { FieldError, fieldProps, touchedError } from './FieldError.jsx';
 import { useToast } from './ToastProvider.jsx';
 import { isPositiveMoney } from '../utils/validation.js';
@@ -10,6 +12,7 @@ import {
   billLedgerStatus,
   formatDate,
   formatMoney,
+  formatPaymentAllocations,
   formatRate,
 } from '../utils/formatters.js';
 
@@ -30,14 +33,30 @@ function validateBillPaymentFields(form, dueAmount) {
   return errors;
 }
 
-function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onPaymentSaved, payments }) {
+function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onPaymentSaved, onViewBill, payments }) {
   const toast = useToast();
   const [paymentBill, setPaymentBill] = useState(null);
+  const [localSelectedBill, setLocalSelectedBill] = useState(null);
   const [paymentForm, setPaymentForm] = useState({ amount: '', method: 'cash', note: '' });
   const [paymentError, setPaymentError] = useState('');
   const [paymentSuccess, setPaymentSuccess] = useState('');
   const [paymentTouched, setPaymentTouched] = useState({});
   const [isSavingPayment, setIsSavingPayment] = useState(false);
+
+  useEffect(() => {
+    setLocalSelectedBill(null);
+  }, [customer?.id]);
+
+  useEscapeKey(onClose, Boolean(customer));
+  useEscapeKey(closePaymentForm, Boolean(customer && paymentBill));
+
+  function openBillDetail(bill) {
+    if (onViewBill) {
+      onViewBill(bill);
+      return;
+    }
+    setLocalSelectedBill(bill);
+  }
 
   const ledgerSummary = useMemo(() => {
     const totalBilled = bills.reduce((total, bill) => total + Number(bill.total || 0), 0);
@@ -46,10 +65,12 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
     const overdueBills = bills.filter((bill) => billLedgerStatus(bill) === 'overdue');
     const overdueAmount = overdueBills.reduce((total, bill) => total + Number(bill.dueAmount || 0), 0);
 
+    const activePayments = payments.filter((payment) => payment.status !== 'reversed');
+
     return {
       billDueTotal,
       lastBillDate: bills[0]?.createdAt,
-      lastPaymentDate: payments[0]?.createdAt,
+      lastPaymentDate: activePayments[0]?.createdAt,
       overdueAmount,
       overdueBills: overdueBills.length,
       totalBilled,
@@ -192,7 +213,7 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
 
       <div className="quick-actions">
         <Link to="/new-bill">New bill</Link>
-        <Link to="/payments">Add payment</Link>
+        <Link to={`/payments?customer=${customer.id}`}>Add payment</Link>
         <Link to="/dues">View dues</Link>
         <button
           type="button"
@@ -273,7 +294,13 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
                   return (
                     <tr key={bill.id}>
                       <td>
-                        <strong>{bill.billNumber}</strong>
+                        <button
+                          className="table-link"
+                          type="button"
+                          onClick={() => openBillDetail(bill)}
+                        >
+                          {bill.billNumber}
+                        </button>
                         <p className="table-subtext">{bill.items?.length || 0} items</p>
                       </td>
                       <td>{formatDate(bill.createdAt)}</td>
@@ -283,20 +310,29 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
                       <td>
                         <span
                           className={`status-pill ${
-                            status === 'paid' ? 'success' : status === 'overdue' ? 'danger' : 'warning'
+                            status === 'paid' ? 'success' : status === 'overdue' || status === 'cancelled' ? 'danger' : 'warning'
                           }`}
                         >
                           {status}
                         </span>
                       </td>
                       <td>
-                        {bill.dueAmount > 0 ? (
-                          <button className="secondary-button compact-button" type="button" onClick={() => openBillPayment(bill)}>
-                            Pay
+                        <div className="row-actions">
+                          <button
+                            className="action-icon-btn secondary-button"
+                            type="button"
+                            onClick={() => openBillDetail(bill)}
+                            aria-label={`View ${bill.billNumber}`}
+                            title="View bill"
+                          >
+                            <Eye size={16} aria-hidden="true" />
                           </button>
-                        ) : (
-                          <span className="table-subtext">Paid</span>
-                        )}
+                          {bill.dueAmount > 0 ? (
+                            <button className="secondary-button compact-button" type="button" onClick={() => openBillPayment(bill)}>
+                              Pay
+                            </button>
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -390,12 +426,12 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
             {payments.slice(0, 8).map((payment) => (
               <div className="movement-item" key={payment.id}>
                 <div>
-                  <strong>{formatMoney(payment.amount)}</strong>
-                  <span>
-                    {payment.allocations?.length
-                      ? payment.allocations.map((item) => item.billNumberSnapshot).join(', ')
-                      : 'Opening due'}
-                  </span>
+                  <strong>
+                    {formatMoney(payment.amount)}
+                    {Number(payment.discountAmount || 0) > 0 ? ` (+ ${formatMoney(payment.discountAmount)} discount)` : ''}
+                    {payment.status === 'reversed' ? ' · Reversed' : ''}
+                  </strong>
+                  <span>{formatPaymentAllocations(payment, 'billNumberSnapshot')}</span>
                 </div>
                 <span>{payment.method} / {formatDate(payment.createdAt)}</span>
               </div>
@@ -403,6 +439,9 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
           </div>
         )}
       </div>
+      {!onViewBill && localSelectedBill ? (
+        <BillDetailModal bill={localSelectedBill} onClose={() => setLocalSelectedBill(null)} />
+      ) : null}
     </section>
   );
 }

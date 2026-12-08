@@ -15,7 +15,7 @@ const supplierPaymentsConfig = {
   selectPartyError: 'Select a supplier before saving payment',
   docField: 'purchase',
   docLabel: 'Apply to purchase',
-  docPlaceholder: 'Auto-allocate oldest due purchases',
+  docPlaceholder: 'Auto-apply (Opening due first)',
   summaryDueLabel: 'Supplier payable',
   summaryDocDueLabel: 'Selected purchase due',
   savedReceiptHeading: 'Saved voucher',
@@ -45,6 +45,7 @@ const supplierPaymentsConfig = {
   listPayments: async (params) => (await supplierPaymentApi.list(params)).payments,
   listDueDocs: async (supplierId) => (await purchaseApi.list({ supplier: supplierId, status: 'due' })).purchases,
   createPayment: (payload) => supplierPaymentApi.create(payload),
+  reversePayment: (id, payload) => supplierPaymentApi.reverse(id, payload),
 };
 
 function SupplierPayments() {

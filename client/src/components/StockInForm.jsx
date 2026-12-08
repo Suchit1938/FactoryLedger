@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { productApi } from '../services/api';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 import { FieldError, fieldProps, touchedError } from './FieldError.jsx';
 import { useToast } from './ToastProvider.jsx';
 import { formatMoney as formatNumber } from '../utils/formatters.js';
@@ -54,6 +55,7 @@ function validateStockFields(form, currentStock = 0) {
 }
 
 function StockInForm({ product, onCancel, onSaved }) {
+  useEscapeKey(onCancel);
   const toast = useToast();
   const [form, setForm] = useState(emptyStockForm);
   const [touched, setTouched] = useState({});
