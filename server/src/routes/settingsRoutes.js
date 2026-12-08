@@ -7,6 +7,6 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get('/', getSettings);
-router.put('/', updateSettings);
+router.put('/', requireAuth.requireOwner, updateSettings);
 
 module.exports = router;

@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, PackagePlus, Printer, RotateCcw, X, XCircle } from 'lucide-react';
-import { purchaseApi } from '../services/api';
-import useEscapeKey from '../hooks/useEscapeKey.js';
-import PurchaseSlip from '../components/PurchaseSlip.jsx';
+import { Eye, PackagePlus, RotateCcw, XCircle } from 'lucide-react';
+import { purchaseApi, settingsApi } from '../services/api';
+import { InsightBarChart } from '../components/InsightCharts.jsx';
+import PurchaseDetailModal from '../components/PurchaseDetailModal.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
-import { formatMoney as money } from '../utils/formatters.js';
+import { formatDate, formatMoney as money, roundMoney } from '../utils/formatters.js';
 
 function PurchaseHistory() {
   const toast = useToast();
   const [purchases, setPurchases] = useState([]);
+  const [companyName, setCompanyName] = useState('FactoryLedger');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [from, setFrom] = useState('');
@@ -19,8 +20,6 @@ function PurchaseHistory() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-
-  useEscapeKey(() => setSelectedPurchase(null), Boolean(selectedPurchase));
 
   async function loadPurchases() {
     setIsLoading(true);
@@ -41,6 +40,47 @@ function PurchaseHistory() {
     const timer = window.setTimeout(loadPurchases, 250);
     return () => window.clearTimeout(timer);
   }, [search, status, from, to]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve(settingsApi.get())
+      .then((response) => {
+        if (active && response?.settings?.companyName) {
+          setCompanyName(response.settings.companyName);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const summary = useMemo(() => {
+    const activePurchases = purchases.filter((purchase) => purchase.status !== 'cancelled');
+    const statusBuckets = [
+      { label: 'Paid', amount: 0, count: 0, color: 'var(--success)' },
+      { label: 'Partly Paid', amount: 0, count: 0, color: 'var(--warning)' },
+      { label: 'Unpaid', amount: 0, count: 0, color: 'var(--danger)' },
+    ];
+    for (const purchase of activePurchases) {
+      const target =
+        purchase.status === 'paid'
+          ? statusBuckets[0]
+          : purchase.status === 'partial'
+            ? statusBuckets[1]
+            : statusBuckets[2];
+      target.amount = roundMoney(target.amount + Number(purchase.total || 0));
+      target.count += 1;
+    }
+    return {
+      count: purchases.length,
+      totalAmount: roundMoney(activePurchases.reduce((sum, item) => sum + Number(item.total || 0), 0)),
+      totalPaid: roundMoney(activePurchases.reduce((sum, item) => sum + Number(item.paidAmount || 0), 0)),
+      totalDue: roundMoney(activePurchases.reduce((sum, item) => sum + Number(item.dueAmount || 0), 0)),
+      statusBuckets: statusBuckets.filter((b) => b.count > 0),
+    };
+  }, [purchases]);
 
   async function openPurchase(purchase) {
     setError('');
@@ -81,9 +121,11 @@ function PurchaseHistory() {
     }
   }
 
+  const hasModal = Boolean(selectedPurchase);
+
   return (
     <section className="page">
-      <header className="page-header">
+      <header className={`page-header${hasModal ? ' print-hidden' : ''}`}>
         <div>
           <span>Purchase History</span>
           <h1>Saved purchases</h1>
@@ -94,7 +136,26 @@ function PurchaseHistory() {
         </Link>
       </header>
 
-      <section className="toolbar-panel bill-filter-toolbar">
+      <section className={`metric-grid${hasModal ? ' print-hidden' : ''}`}>
+        <article className="metric-card">
+          <span>Purchases shown</span>
+          <strong>{summary.count}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Total billed</span>
+          <strong>{money(summary.totalAmount)}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Total paid</span>
+          <strong>{money(summary.totalPaid)}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Payable due</span>
+          <strong className={summary.totalDue > 0 ? 'amount-due' : ''}>{money(summary.totalDue)}</strong>
+        </article>
+      </section>
+
+      <section className={`toolbar-panel bill-filter-toolbar${hasModal ? ' print-hidden' : ''}`}>
         <label>
           Search purchases
           <input
@@ -137,9 +198,33 @@ function PurchaseHistory() {
         </button>
       </section>
 
-      {error ? <p className="form-error">{error}</p> : null}
+      {error ? <p className={`form-error${hasModal ? ' print-hidden' : ''}`}>{error}</p> : null}
 
-      <section className="workspace-panel">
+      {!isLoading && summary.statusBuckets.length > 0 ? (
+        <section className={`workspace-panel chart-panel${hasModal ? ' print-hidden' : ''}`}>
+          <div className="table-header-row">
+            <div>
+              <h2>Purchase Payment Status</h2>
+              <p className="table-subtext">Active purchase value grouped by settlement status</p>
+            </div>
+            <div className="pill-summary-row">
+              {summary.statusBuckets.map((bucket) => (
+                <span className="status-pill muted" key={bucket.label}>
+                  {bucket.label}: {bucket.count} ({money(bucket.amount)})
+                </span>
+              ))}
+            </div>
+          </div>
+          <InsightBarChart
+            data={summary.statusBuckets}
+            series={[{ dataKey: 'amount', name: 'Purchase Amount' }]}
+            colorByPoint
+            heightClass="chart-box-small"
+          />
+        </section>
+      ) : null}
+
+      <section className={`workspace-panel${hasModal ? ' print-hidden' : ''}`}>
         <div className="table-header-row">
           <h2>Recent purchases</h2>
           <span>{purchases.length} shown</span>
@@ -149,8 +234,12 @@ function PurchaseHistory() {
           <p className="empty-copy">Loading purchases...</p>
         ) : purchases.length === 0 ? (
           <div className="empty-state">
-            <strong>{search ? 'No matching purchases' : 'No purchases yet'}</strong>
-            <p>{search ? 'Try a different purchase number or supplier.' : 'Recorded stock purchases will appear here.'}</p>
+            <strong>{search || status || from || to ? 'No matching purchases' : 'No purchases yet'}</strong>
+            <p>
+              {search || status || from || to
+                ? 'Try a different purchase number, status, or supplier.'
+                : 'Recorded stock purchases will appear here.'}
+            </p>
           </div>
         ) : (
           <div className="table-shell">
@@ -171,7 +260,13 @@ function PurchaseHistory() {
                 {purchases.map((purchase) => (
                   <tr key={purchase.id}>
                     <td data-label="Purchase">
-                      <strong>{purchase.purchaseNumber}</strong>
+                      <button
+                        className="table-link"
+                        type="button"
+                        onClick={() => openPurchase(purchase)}
+                      >
+                        {purchase.purchaseNumber}
+                      </button>
                       {purchase.supplierBillNumber ? (
                         <p className="table-subtext">Ref: {purchase.supplierBillNumber}</p>
                       ) : null}
@@ -198,17 +293,19 @@ function PurchaseHistory() {
                         {purchase.status}
                       </span>
                     </td>
-                    <td data-label="Date">{new Date(purchase.createdAt).toLocaleDateString()}</td>
+                    <td data-label="Date">{formatDate(purchase.createdAt)}</td>
                     <td data-label="Action">
-                      <button
-                        className="action-icon-btn secondary-button"
-                        type="button"
-                        onClick={() => openPurchase(purchase)}
-                        aria-label="View"
-                        title="View purchase"
-                      >
-                        <Eye size={16} aria-hidden="true" />
-                      </button>
+                      <div className="row-actions">
+                        <button
+                          className="action-icon-btn secondary-button"
+                          type="button"
+                          onClick={() => openPurchase(purchase)}
+                          aria-label={`View ${purchase.purchaseNumber}`}
+                          title="View purchase"
+                        >
+                          <Eye size={16} aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -218,70 +315,38 @@ function PurchaseHistory() {
         )}
       </section>
 
-      {selectedPurchase ? (
-        <div className="modal-backdrop">
-          <div className="customer-detail-modal">
-            <section className="workspace-panel detail-panel">
-              <div className="detail-header">
-                <div>
-                  <span className="detail-eyebrow">Purchase detail</span>
-                  <h2>{selectedPurchase.purchaseNumber}</h2>
-                  <p>{selectedPurchase.supplierNameSnapshot}</p>
-                </div>
-                <button
-                  className="icon-button"
-                  type="button"
-                  onClick={() => setSelectedPurchase(null)}
-                  aria-label="Close"
-                  title="Close"
-                >
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="quick-actions">
-                <button
-                  className="btn-with-icon"
-                  type="button"
-                  onClick={() => {
-                    toast.info('Opening print dialog for this purchase.');
-                    window.print();
-                  }}
-                >
-                  <Printer size={16} aria-hidden="true" />
-                  Print / PDF
-                </button>
-                {selectedPurchase.status !== 'cancelled' && selectedPurchase.paidAmount === 0 ? (
-                  <button
-                    className="btn-danger-soft btn-with-icon"
-                    disabled={isCancelling}
-                    type="button"
-                    onClick={handleCancelPurchase}
-                  >
-                    <XCircle size={16} aria-hidden="true" />
-                    {isCancelling ? 'Cancelling...' : 'Cancel purchase'}
-                  </button>
-                ) : null}
-              </div>
-
-              {selectedPurchase.status !== 'cancelled' && selectedPurchase.paidAmount === 0 ? (
-                <label className="cancel-reason-field">
-                  Cancel reason
-                  <textarea
-                    maxLength="500"
-                    onChange={(event) => setCancelReason(event.target.value)}
-                    placeholder="Required before cancelling this purchase"
-                    rows="2"
-                    value={cancelReason}
-                  />
-                </label>
-              ) : null}
-
-              <PurchaseSlip purchase={selectedPurchase} />
-            </section>
-          </div>
-        </div>
-      ) : null}
+      <PurchaseDetailModal
+        purchase={selectedPurchase}
+        companyName={companyName}
+        onClose={() => setSelectedPurchase(null)}
+        extraActions={
+          selectedPurchase?.status !== 'cancelled' && selectedPurchase?.paidAmount === 0 ? (
+            <button
+              className="btn-danger-soft btn-with-icon"
+              disabled={isCancelling}
+              type="button"
+              onClick={handleCancelPurchase}
+            >
+              <XCircle size={16} aria-hidden="true" />
+              {isCancelling ? 'Cancelling...' : 'Cancel purchase'}
+            </button>
+          ) : null
+        }
+        beforeSlip={
+          selectedPurchase?.status !== 'cancelled' && selectedPurchase?.paidAmount === 0 ? (
+            <label className="cancel-reason-field">
+              Cancel reason
+              <textarea
+                maxLength="500"
+                onChange={(event) => setCancelReason(event.target.value)}
+                placeholder="Required before cancelling this purchase"
+                rows="2"
+                value={cancelReason}
+              />
+            </label>
+          ) : null
+        }
+      />
     </section>
   );
 }

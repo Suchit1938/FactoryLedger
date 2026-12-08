@@ -11,6 +11,8 @@ function serializeUser(user) {
     id: user._id.toString(),
     name: user.name,
     email: user.email,
+    role: user.role || 'owner',
+    isActive: user.isActive !== false,
     lastLoginAt: user.lastLoginAt,
   };
 }
@@ -28,6 +30,10 @@ router.post('/login', async (req, res, next) => {
 
     if (!user || !passwordMatches) {
       return res.status(401).json({ message: 'Invalid email or password' });
+    }
+
+    if (user.isActive === false) {
+      return res.status(403).json({ message: 'This staff account is inactive. Contact the owner.' });
     }
 
     user.lastLoginAt = new Date();

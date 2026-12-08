@@ -92,4 +92,34 @@ describe('Auth flow and route protection', () => {
       expect(screen.getByText('Owner Dashboard')).toBeInTheDocument();
     });
   });
+
+  it('redirects staff users away from owner-only routes', async () => {
+    localStorage.setItem('factoryledger.token', 'staff-jwt');
+    mockMe.mockResolvedValue({
+      user: { id: 'u2', name: 'Clerk', email: 'clerk@factoryledger.local', role: 'staff' },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/settings']}>
+        <AuthProvider>
+          <ToastProvider>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/dashboard" element={<div>Staff Dashboard</div>} />
+                <Route element={<ProtectedRoute allowedRoles={['owner']} />}>
+                  <Route path="/settings" element={<div>Owner Settings</div>} />
+                </Route>
+              </Route>
+            </Routes>
+          </ToastProvider>
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Staff Dashboard')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Owner Settings')).not.toBeInTheDocument();
+  });
 });

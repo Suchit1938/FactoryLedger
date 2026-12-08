@@ -12,6 +12,11 @@ async function ensureOwnerUser() {
 
   const existingOwner = await User.findOne({ email: email.toLowerCase().trim() });
   if (existingOwner) {
+    if (existingOwner.role !== 'owner' || existingOwner.isActive === false) {
+      existingOwner.role = 'owner';
+      existingOwner.isActive = true;
+      await existingOwner.save();
+    }
     return existingOwner;
   }
 
@@ -20,6 +25,8 @@ async function ensureOwnerUser() {
     name,
     email,
     passwordHash,
+    role: 'owner',
+    isActive: true,
   });
 }
 

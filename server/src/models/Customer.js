@@ -69,6 +69,20 @@ const customerSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    creditLimit: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    followUpDate: {
+      type: Date,
+      default: null,
+    },
+    followUpNote: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     notes: {
       type: String,
       trim: true,

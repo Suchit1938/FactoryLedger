@@ -1,4 +1,5 @@
 const Settings = require('../models/Settings');
+const { recordAudit } = require('../services/auditService');
 const {
   normalizePhone,
   normalizeText,
@@ -6,11 +7,32 @@ const {
   parseMoney,
 } = require('../utils/validation');
 
-function parseNonNegativeNumber(value, fieldName) {
-  return parseMoney(value, fieldName);
+function normalizeLocations(rawLocations) {
+  const list = Array.isArray(rawLocations)
+    ? rawLocations
+    : typeof rawLocations === 'string'
+      ? rawLocations.split(',')
+      : [];
+
+  const seen = new Set();
+  const cleaned = [];
+  for (const raw of list) {
+    const label = normalizeText(raw, 50, 'Warehouse location');
+    if (!label) {
+      continue;
+    }
+    const key = label.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      cleaned.push(label);
+    }
+  }
+
+  return cleaned.length > 0 ? cleaned : ['Main Godown'];
 }
 
 function serializeSettings(settings) {
+  const locations = settings.warehouseLocations?.length ? settings.warehouseLocations : ['Main Godown'];
   return {
     id: settings._id.toString(),
     companyName: settings.companyName,
@@ -21,6 +43,10 @@ function serializeSettings(settings) {
     defaultTax: settings.defaultTax,
     defaultDiscount: settings.defaultDiscount,
     billTitle: settings.billTitle,
+    upiId: settings.upiId || '',
+    bankDetails: settings.bankDetails || '',
+    monthlyWarehouseRent: settings.monthlyWarehouseRent || 0,
+    warehouseLocations: locations,
     updatedAt: settings.updatedAt,
   };
 }
@@ -53,12 +79,30 @@ async function updateSettings(req, res, next) {
     settings.phone = normalizePhone(req.body.phone);
     settings.logoUrl = normalizeUrl(req.body.logoUrl, 'Logo URL');
     settings.footerNote = normalizeText(req.body.footerNote, 300, 'Footer note');
-    settings.defaultTax = parseNonNegativeNumber(req.body.defaultTax, 'Default tax');
-    settings.defaultDiscount = parseNonNegativeNumber(req.body.defaultDiscount, 'Default discount');
+    settings.defaultTax = parseMoney(req.body.defaultTax, 'Default tax');
+    settings.defaultDiscount = parseMoney(req.body.defaultDiscount, 'Default discount');
     settings.billTitle = normalizeText(req.body.billTitle, 80, 'Bill title') || 'Paper Tea Cup Bill';
+    settings.upiId = normalizeText(req.body.upiId, 100, 'UPI ID');
+    settings.bankDetails = normalizeText(req.body.bankDetails, 300, 'Bank details');
+    if (req.body.monthlyWarehouseRent !== undefined) {
+      settings.monthlyWarehouseRent = parseMoney(
+        req.body.monthlyWarehouseRent,
+        'Monthly warehouse rent'
+      );
+    }
+    if (req.body.warehouseLocations !== undefined) {
+      settings.warehouseLocations = normalizeLocations(req.body.warehouseLocations);
+    }
     settings.updatedBy = req.user._id;
 
     await settings.save();
+    await recordAudit({
+      req,
+      action: 'settings_updated',
+      entityType: 'settings',
+      entityId: settings._id,
+      summary: `Updated settings for ${settings.companyName}`,
+    });
     res.json({ settings: serializeSettings(settings) });
   } catch (error) {
     next(error);

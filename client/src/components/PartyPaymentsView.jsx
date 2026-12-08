@@ -1,122 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Eye, MessageCircle, Printer, RotateCcw, Save, X, XCircle } from 'lucide-react';
+import { Eye, RotateCcw, Save, X, XCircle } from 'lucide-react';
 import { settingsApi } from '../services/api';
 import useEscapeKey from '../hooks/useEscapeKey.js';
 import BillDetailModal from './BillDetailModal.jsx';
+import { InsightBarChart } from './InsightCharts.jsx';
+import PaymentReceiptViewer from './PaymentReceiptViewer.jsx';
+import PurchaseDetailModal from './PurchaseDetailModal.jsx';
 import { FieldError, fieldProps, touchedError } from './FieldError.jsx';
 import { useToast } from './ToastProvider.jsx';
-import { formatWhatsAppPhone } from '../utils/billExport.js';
 import { isNonNegativeMoney, isPositiveMoney } from '../utils/validation.js';
 import {
   billLedgerStatus,
   formatDate,
   formatMoney as money,
-  formatPaymentAllocations,
   roundMoney,
 } from '../utils/formatters.js';
 
 function getDocNumber(doc) {
   return doc?.billNumber || doc?.purchaseNumber || 'Document';
-}
-
-function buildPaymentWhatsAppUrl({ companyName, config, payment, remainingDue }) {
-  const phone = formatWhatsAppPhone(payment?.[config.receiptPartyPhoneField]);
-  const allocations = formatPaymentAllocations(payment, config.allocationDocField);
-  const discountAmount = Number(payment?.discountAmount || 0);
-
-  const lines = [
-    `*${companyName || 'FactoryLedger'}*`,
-    `${config.receiptSubtitle}${payment?.status === 'reversed' ? ' [REVERSED]' : ''}`,
-    `${config.partyLabel}: ${payment?.[config.receiptPartyNameField] || '-'}`,
-    `${config.receiptAmountLabel}: Rs ${money(payment?.amount)}`,
-  ];
-
-  if (discountAmount > 0) {
-    lines.push(`Settlement discount: Rs ${money(discountAmount)}`);
-  }
-
-  lines.push(`Method: ${String(payment?.method || 'cash').toUpperCase()}`);
-  lines.push(`Applied to: ${allocations}`);
-
-  if (remainingDue != null) {
-    lines.push(`${config.receiptRemainingLabel}: Rs ${money(remainingDue)}`);
-  }
-
-  if (payment?.status === 'reversed' && payment?.reverseReason) {
-    lines.push(`Reverse reason: ${payment.reverseReason}`);
-  }
-
-  lines.push(`Date: ${formatDate(payment?.createdAt)}`);
-  const text = encodeURIComponent(lines.join('\n'));
-  return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
-}
-
-function PartyPaymentReceipt({ companyName, config, payment, remainingDue }) {
-  if (!payment) {
-    return null;
-  }
-
-  const discountAmount = Number(payment.discountAmount || 0);
-  const totalSettled = roundMoney(Number(payment.amount || 0) + discountAmount);
-  const isReversed = payment.status === 'reversed';
-
-  return (
-    <section className="bill-slip payment-receipt" aria-label={config.receiptAriaLabel}>
-      <div className="bill-slip-header">
-        <div>
-          <strong>{companyName || 'FactoryLedger'}</strong>
-          <span>{config.receiptSubtitle}</span>
-        </div>
-        <div>
-          <strong>{money(payment.amount)}</strong>
-          <span>{new Date(payment.createdAt).toLocaleString()}</span>
-          {isReversed ? <span className="amount-due">Reversed</span> : null}
-        </div>
-      </div>
-
-      <div className="bill-party">
-        <span>{config.partyLabel}</span>
-        <strong>{payment[config.receiptPartyNameField]}</strong>
-        {payment[config.receiptPartyPhoneField] ? <p>{payment[config.receiptPartyPhoneField]}</p> : null}
-      </div>
-
-      {isReversed && payment.reverseReason ? (
-        <div className="bill-party">
-          <span>Reverse Reason</span>
-          <p>{payment.reverseReason}</p>
-        </div>
-      ) : null}
-
-      <div className="bill-totals">
-        <span>{config.receiptAmountLabel}</span>
-        <strong>{money(payment.amount)}</strong>
-        {discountAmount > 0 ? (
-          <>
-            <span>Settlement discount</span>
-            <strong>{money(discountAmount)}</strong>
-            <span>Total settled</span>
-            <strong>{money(totalSettled)}</strong>
-          </>
-        ) : null}
-        <span>Method</span>
-        <strong className="text-capitalize">{payment.method}</strong>
-        {remainingDue != null ? (
-          <>
-            <span>{config.receiptRemainingLabel}</span>
-            <strong>{money(remainingDue)}</strong>
-          </>
-        ) : null}
-      </div>
-
-      <div className="bill-party">
-        <span>Applied to</span>
-        <p>{formatPaymentAllocations(payment, config.allocationDocField)}</p>
-      </div>
-
-      {payment.note ? <p className="bill-footer-note">{payment.note}</p> : null}
-    </section>
-  );
 }
 
 function validatePaymentFields(form, selectedParty, maxPayable, config) {
@@ -296,6 +198,21 @@ function PartyPaymentsView({ config }) {
       totalPaymentsAmount,
     };
   }, [parties, payments]);
+
+  const paymentSummary = useMemo(() => {
+    const active = payments.filter((p) => p.status !== 'reversed');
+    const totalAmount = roundMoney(active.reduce((sum, p) => sum + Number(p.amount || 0), 0));
+    const byMethod = new Map();
+    for (const p of active) {
+      const key = String(p.method || 'other').toUpperCase();
+      byMethod.set(key, roundMoney((byMethod.get(key) || 0) + Number(p.amount || 0)));
+    }
+    return {
+      activeCount: active.length,
+      totalAmount,
+      methods: Array.from(byMethod.entries()).sort((a, b) => b[1] - a[1]),
+    };
+  }, [payments]);
 
   const maxPayable =
     selectedDocId === 'opening_due'
@@ -484,12 +401,6 @@ function PartyPaymentsView({ config }) {
       const message = apiError.response?.data?.message || 'Unable to load document details';
       toast.error(message);
     }
-  }
-
-  function openWhatsAppReceipt(payment, remainingDue) {
-    const url = buildPaymentWhatsAppUrl({ companyName, config, payment, remainingDue });
-    window.open(url, '_blank', 'noopener,noreferrer');
-    toast.info('Opening WhatsApp with payment receipt.');
   }
 
   function openPaymentModal(payment) {
@@ -944,40 +855,19 @@ function PartyPaymentsView({ config }) {
           <section className="workspace-panel payment-receipt-panel">
             <div className="table-header-row">
               <h2>{config.savedReceiptHeading}</h2>
-              <div className="row-actions payment-receipt-actions">
-                <button
-                  className="secondary-button btn-with-icon"
-                  type="button"
-                  onClick={() => openWhatsAppReceipt(receipt.payment, receipt.remainingDue)}
-                >
-                  <MessageCircle size={15} aria-hidden="true" />
-                  WhatsApp
-                </button>
-                <button
-                  className="btn-with-icon"
-                  type="button"
-                  onClick={() => {
-                    toast.info(config.printToast);
-                    window.print();
-                  }}
-                >
-                  <Printer size={16} aria-hidden="true" />
-                  Print / Save PDF
-                </button>
-                <button
-                  className="action-icon-btn secondary-button"
-                  type="button"
-                  onClick={() => setReceipt(null)}
-                  aria-label="Close receipt"
-                  title="Close receipt"
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </div>
+              <button
+                className="action-icon-btn secondary-button"
+                type="button"
+                onClick={() => setReceipt(null)}
+                aria-label="Close receipt"
+                title="Close receipt"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
             </div>
-            <PartyPaymentReceipt
+            <PaymentReceiptViewer
               companyName={companyName}
-              config={config}
+              partyType={config.partyField}
               payment={receipt.payment}
               remainingDue={receipt.remainingDue}
             />
@@ -989,6 +879,31 @@ function PartyPaymentsView({ config }) {
             <h2>{config.recentHeading}</h2>
             <span>{payments.length} shown</span>
           </div>
+
+          {payments.length > 0 ? (
+            <>
+              <div className="pill-summary-row" style={{ marginBottom: '12px' }}>
+                <span className="status-pill success">
+                  Active total: {money(paymentSummary.totalAmount)} ({paymentSummary.activeCount})
+                </span>
+                {paymentSummary.methods.map(([method, total]) => (
+                  <span className="status-pill muted" key={method}>
+                    {method}: {money(total)}
+                  </span>
+                ))}
+              </div>
+              {paymentSummary.methods.length > 0 ? (
+                <div style={{ marginBottom: '12px' }}>
+                  <InsightBarChart
+                    data={paymentSummary.methods.map(([label, amount]) => ({ label, amount }))}
+                    series={[{ dataKey: 'amount', name: 'Amount' }]}
+                    colorByPoint
+                    heightClass="chart-box-small"
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
           <section className="inline-filter-grid">
             <label>
@@ -1165,39 +1080,6 @@ function PartyPaymentsView({ config }) {
                 </button>
               </div>
 
-              <div className="quick-actions payment-receipt-actions">
-                <button
-                  className="secondary-button btn-with-icon"
-                  type="button"
-                  onClick={() => openWhatsAppReceipt(viewingPayment, null)}
-                >
-                  <MessageCircle size={16} aria-hidden="true" />
-                  WhatsApp
-                </button>
-                <button
-                  className="btn-with-icon"
-                  type="button"
-                  onClick={() => {
-                    toast.info(config.printToast);
-                    window.print();
-                  }}
-                >
-                  <Printer size={16} aria-hidden="true" />
-                  Print / Save PDF
-                </button>
-                {viewingPayment.status !== 'reversed' && config.reversePayment ? (
-                  <button
-                    className="btn-danger-soft btn-with-icon"
-                    disabled={isReversing}
-                    type="button"
-                    onClick={handleReversePayment}
-                  >
-                    <XCircle size={16} aria-hidden="true" />
-                    {isReversing ? 'Reversing...' : 'Reverse payment'}
-                  </button>
-                ) : null}
-              </div>
-
               {viewingPayment.status !== 'reversed' && config.reversePayment ? (
                 <label className="cancel-reason-field">
                   Reverse reason
@@ -1211,18 +1093,39 @@ function PartyPaymentsView({ config }) {
                 </label>
               ) : null}
 
-              <PartyPaymentReceipt
+              <PaymentReceiptViewer
                 companyName={companyName}
-                config={config}
+                partyType={config.partyField}
                 payment={viewingPayment}
                 remainingDue={null}
+                extraActions={
+                  viewingPayment.status !== 'reversed' && config.reversePayment ? (
+                    <button
+                      className="btn-danger-soft btn-with-icon"
+                      disabled={isReversing}
+                      type="button"
+                      onClick={handleReversePayment}
+                    >
+                      <XCircle size={16} aria-hidden="true" />
+                      {isReversing ? 'Reversing...' : 'Reverse payment'}
+                    </button>
+                  ) : null
+                }
               />
             </section>
           </div>
         </div>
       ) : null}
 
-      <BillDetailModal bill={viewingDoc} onClose={() => setViewingDoc(null)} />
+      {config.docModalType === 'purchase' ? (
+        <PurchaseDetailModal
+          purchase={viewingDoc}
+          companyName={companyName}
+          onClose={() => setViewingDoc(null)}
+        />
+      ) : (
+        <BillDetailModal bill={viewingDoc} onClose={() => setViewingDoc(null)} />
+      )}
     </section>
   );
 }

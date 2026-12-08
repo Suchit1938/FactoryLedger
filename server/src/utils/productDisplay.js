@@ -28,6 +28,5 @@ function formatProductDisplayName(product) {
 
 module.exports = {
   formatProductDisplayName,
-  formatVarietyLabel,
   toTitleCase,
 };

@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
-const movementTypes = ['in', 'out'];
-const movementReasons = ['purchase', 'sale', 'return', 'wastage', 'adjustment'];
+const movementTypes = ['in', 'out', 'transfer'];
+const movementReasons = ['purchase', 'sale', 'return', 'wastage', 'adjustment', 'transfer'];
 
 const stockMovementSchema = new mongoose.Schema(
   {
@@ -70,6 +70,16 @@ const stockMovementSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    location: {
+      type: String,
+      trim: true,
+      default: 'Main Godown',
+    },
+    toLocation: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -82,5 +92,4 @@ const stockMovementSchema = new mongoose.Schema(
 module.exports = {
   StockMovement: mongoose.model('StockMovement', stockMovementSchema),
   movementReasons,
-  movementTypes,
 };

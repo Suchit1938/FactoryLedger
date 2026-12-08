@@ -3,6 +3,7 @@ const Purchase = require('../models/Purchase');
 const SupplierPayment = require('../models/SupplierPayment');
 const { Product } = require('../models/Product');
 const { formatProductDisplayName } = require('../utils/productDisplay');
+const { buildPartyStatement } = require('../services/partyStatementService');
 const {
   buildPartyListQuery,
   ensureUniquePartyPhone,
@@ -95,10 +96,6 @@ async function buildBuyingRates(rawBuyingRates) {
   });
 }
 
-async function ensureUniquePhone(phone, excludedId) {
-  return ensureUniquePartyPhone(Supplier, 'supplier', phone, excludedId);
-}
-
 async function buildSupplierPayload(body, userId, existingSupplier) {
   const name = normalizeText(body.name, 100, 'Supplier name', { required: true });
   const phone = normalizePhone(body.phone, { required: false });
@@ -161,7 +158,7 @@ async function getSupplier(req, res, next) {
 async function createSupplier(req, res, next) {
   try {
     const payload = await buildSupplierPayload(req.body, req.user._id);
-    await ensureUniquePhone(payload.phone);
+    await ensureUniquePartyPhone(Supplier, 'supplier', payload.phone);
 
     const supplier = await Supplier.create(payload);
     res.status(201).json({ supplier: serializeSupplier(supplier) });
@@ -179,7 +176,7 @@ async function updateSupplier(req, res, next) {
     }
 
     const payload = await buildSupplierPayload(req.body, req.user._id, supplier);
-    await ensureUniquePhone(payload.phone, supplier._id);
+    await ensureUniquePartyPhone(Supplier, 'supplier', payload.phone, supplier._id);
 
     supplier.name = payload.name;
     supplier.phone = payload.phone;
@@ -212,11 +209,36 @@ async function deactivateSupplier(req, res, next) {
   }
 }
 
+async function getSupplierStatement(req, res, next) {
+  try {
+    const supplier = await Supplier.findById(requireObjectId(req.params.id, 'Supplier id'));
+
+    if (!supplier) {
+      return res.status(404).json({ message: 'Supplier not found' });
+    }
+
+    const statement = await buildPartyStatement({
+      party: supplier,
+      partyType: 'supplier',
+      DocModel: Purchase,
+      PaymentModel: SupplierPayment,
+      partyField: 'supplier',
+      docNumberField: 'purchaseNumber',
+      allocationDocNumberField: 'purchaseNumberSnapshot',
+      query: req.query,
+    });
+
+    res.json({ statement });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   createSupplier,
   deactivateSupplier,
   getSupplier,
+  getSupplierStatement,
   listSuppliers,
-  serializeSupplier,
   updateSupplier,
 };

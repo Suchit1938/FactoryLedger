@@ -88,6 +88,7 @@ const CustomerBillSlip = React.forwardRef(function CustomerBillSlip({ bill }, re
         </div>
       </div>
 
+      {company.upiId ? <p className="customer-bill-note">UPI: {company.upiId}</p> : null}
       {bill.note ? <p className="customer-bill-note">{bill.note}</p> : null}
     </section>
   );

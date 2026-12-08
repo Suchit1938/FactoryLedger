@@ -1,7 +1,7 @@
 import React from 'react';
-import { formatMoney as money } from '../utils/formatters.js';
+import { formatDate, formatMoney as money } from '../utils/formatters.js';
 
-function PurchaseSlip({ purchase, paidLabel = 'Paid', dueLabel = 'Due' }) {
+function PurchaseSlip({ purchase, companyName = 'FactoryLedger', paidLabel = 'Paid', dueLabel = 'Due' }) {
   if (!purchase) {
     return null;
   }
@@ -10,12 +10,12 @@ function PurchaseSlip({ purchase, paidLabel = 'Paid', dueLabel = 'Due' }) {
     <section className="bill-slip" aria-label="Printable purchase slip">
       <div className="bill-slip-header">
         <div>
-          <strong>FactoryLedger</strong>
+          <strong>{companyName || 'FactoryLedger'}</strong>
           <span>Stock Purchase Slip</span>
         </div>
         <div>
           <strong>{purchase.purchaseNumber}</strong>
-          <span>{new Date(purchase.createdAt).toLocaleString()}</span>
+          <span>{formatDate(purchase.createdAt)}</span>
           {purchase.status === 'cancelled' ? <span className="amount-due">Cancelled</span> : null}
         </div>
       </div>
@@ -34,29 +34,31 @@ function PurchaseSlip({ purchase, paidLabel = 'Paid', dueLabel = 'Due' }) {
         </div>
       ) : null}
 
-      <table>
-        <thead>
-          <tr>
-            <th>Product</th>
-            <th>Cartons</th>
-            <th>Buying Rate</th>
-            <th>Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {purchase.items.map((item) => (
-            <tr key={`${item.product}-${item.rateModeSnapshot}`}>
-              <td>{item.productNameSnapshot}</td>
-              <td>{money(item.quantity)}</td>
-              <td>
-                {Number(item.rateSnapshot).toLocaleString('en-IN', { maximumFractionDigits: 4 })} /{' '}
-                {item.rateModeSnapshot}
-              </td>
-              <td>{money(item.lineTotal)}</td>
+      <div className="slip-table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Cartons</th>
+              <th>Buying Rate</th>
+              <th>Total</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {purchase.items.map((item, index) => (
+              <tr key={`${item.product}-${item.rateModeSnapshot}-${index}`}>
+                <td>{item.productNameSnapshot}</td>
+                <td>{money(item.quantity)}</td>
+                <td>
+                  {Number(item.rateSnapshot).toLocaleString('en-IN', { maximumFractionDigits: 4 })} /{' '}
+                  {item.rateModeSnapshot}
+                </td>
+                <td>{money(item.lineTotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <div className="bill-totals">
         <span>Subtotal</span>
@@ -72,6 +74,8 @@ function PurchaseSlip({ purchase, paidLabel = 'Paid', dueLabel = 'Due' }) {
         <span>{dueLabel}</span>
         <strong>{money(purchase.dueAmount)}</strong>
       </div>
+
+      {purchase.note ? <p className="bill-footer-note">{purchase.note}</p> : null}
     </section>
   );
 }

@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, X } from 'lucide-react';
-import { paymentApi } from '../services/api';
+import { Eye, FileText, X } from 'lucide-react';
+import { paymentApi, settingsApi } from '../services/api';
 import useEscapeKey from '../hooks/useEscapeKey.js';
 import BillDetailModal from './BillDetailModal.jsx';
+import PartyStatementModal from './PartyStatementModal.jsx';
+import PaymentReceiptViewer from './PaymentReceiptViewer.jsx';
 import { FieldError, fieldProps, touchedError } from './FieldError.jsx';
 import { useToast } from './ToastProvider.jsx';
 import { isPositiveMoney } from '../utils/validation.js';
@@ -37,6 +39,9 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
   const toast = useToast();
   const [paymentBill, setPaymentBill] = useState(null);
   const [localSelectedBill, setLocalSelectedBill] = useState(null);
+  const [selectedPayment, setSelectedPayment] = useState(null);
+  const [isStatementOpen, setIsStatementOpen] = useState(false);
+  const [companyName, setCompanyName] = useState('FactoryLedger');
   const [paymentForm, setPaymentForm] = useState({ amount: '', method: 'cash', note: '' });
   const [paymentError, setPaymentError] = useState('');
   const [paymentSuccess, setPaymentSuccess] = useState('');
@@ -45,10 +50,35 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
 
   useEffect(() => {
     setLocalSelectedBill(null);
+    setSelectedPayment(null);
+    setIsStatementOpen(false);
   }, [customer?.id]);
 
-  useEscapeKey(onClose, Boolean(customer));
+  useEffect(() => {
+    if (!selectedPayment) {
+      return undefined;
+    }
+
+    let active = true;
+    Promise.resolve(settingsApi.get())
+      .then((response) => {
+        if (active && response?.settings?.companyName) {
+          setCompanyName(response.settings.companyName);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [selectedPayment]);
+
+  useEscapeKey(
+    onClose,
+    Boolean(customer && !paymentBill && !localSelectedBill && !selectedPayment && !isStatementOpen)
+  );
   useEscapeKey(closePaymentForm, Boolean(customer && paymentBill));
+  useEscapeKey(() => setSelectedPayment(null), Boolean(selectedPayment));
 
   function openBillDetail(bill) {
     if (onViewBill) {
@@ -216,6 +246,14 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
         <Link to={`/payments?customer=${customer.id}`}>Add payment</Link>
         <Link to="/dues">View dues</Link>
         <button
+          className="secondary-button btn-with-icon"
+          type="button"
+          onClick={() => setIsStatementOpen(true)}
+        >
+          <FileText size={16} aria-hidden="true" />
+          Statement
+        </button>
+        <button
           type="button"
           onClick={() => {
             toast.info('Opening print dialog for this customer ledger.');
@@ -293,7 +331,7 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
 
                   return (
                     <tr key={bill.id}>
-                      <td>
+                      <td data-label="Bill">
                         <button
                           className="table-link"
                           type="button"
@@ -303,11 +341,11 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
                         </button>
                         <p className="table-subtext">{bill.items?.length || 0} items</p>
                       </td>
-                      <td>{formatDate(bill.createdAt)}</td>
-                      <td>{formatMoney(bill.total)}</td>
-                      <td>{formatMoney(bill.paidAmount)}</td>
-                      <td className={bill.dueAmount > 0 ? 'amount-due' : ''}>{formatMoney(bill.dueAmount)}</td>
-                      <td>
+                      <td data-label="Date">{formatDate(bill.createdAt)}</td>
+                      <td data-label="Total">{formatMoney(bill.total)}</td>
+                      <td data-label="Paid">{formatMoney(bill.paidAmount)}</td>
+                      <td data-label="Due" className={bill.dueAmount > 0 ? 'amount-due' : ''}>{formatMoney(bill.dueAmount)}</td>
+                      <td data-label="Status">
                         <span
                           className={`status-pill ${
                             status === 'paid' ? 'success' : status === 'overdue' || status === 'cancelled' ? 'danger' : 'warning'
@@ -316,7 +354,7 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
                           {status}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Action">
                         <div className="row-actions">
                           <button
                             className="action-icon-btn secondary-button"
@@ -433,7 +471,18 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
                   </strong>
                   <span>{formatPaymentAllocations(payment, 'billNumberSnapshot')}</span>
                 </div>
-                <span>{payment.method} / {formatDate(payment.createdAt)}</span>
+                <div className="row-actions">
+                  <span>{payment.method} / {formatDate(payment.createdAt)}</span>
+                  <button
+                    className="action-icon-btn secondary-button"
+                    type="button"
+                    onClick={() => setSelectedPayment(payment)}
+                    aria-label={`View receipt for ${formatMoney(payment.amount)}`}
+                    title="View receipt"
+                  >
+                    <Eye size={15} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -442,6 +491,44 @@ function CustomerDetail({ bills, customer, isLoadingLedger, onEdit, onClose, onP
       {!onViewBill && localSelectedBill ? (
         <BillDetailModal bill={localSelectedBill} onClose={() => setLocalSelectedBill(null)} />
       ) : null}
+      {selectedPayment ? (
+        <div className="modal-backdrop">
+          <div className="customer-detail-modal">
+            <section className="workspace-panel detail-panel">
+              <div className="detail-header">
+                <div>
+                  <span className="detail-eyebrow">Payment Receipt</span>
+                  <h2>{selectedPayment.customerNameSnapshot || customer.name}</h2>
+                  <p>
+                    {formatMoney(selectedPayment.amount)} · {formatDate(selectedPayment.createdAt)}
+                  </p>
+                </div>
+                <button
+                  className="icon-button"
+                  type="button"
+                  onClick={() => setSelectedPayment(null)}
+                  aria-label="Close receipt"
+                  title="Close"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <PaymentReceiptViewer
+                companyName={companyName}
+                partyType="customer"
+                payment={selectedPayment}
+                remainingDue={customer.currentDue}
+              />
+            </section>
+          </div>
+        </div>
+      ) : null}
+      <PartyStatementModal
+        isOpen={isStatementOpen}
+        onClose={() => setIsStatementOpen(false)}
+        party={customer}
+        partyType="customer"
+      />
     </section>
   );
 }

@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Eye, Pencil, Truck, UserX } from 'lucide-react';
 import { productApi, purchaseApi, supplierApi, supplierPaymentApi } from '../services/api';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import { InsightBarChart } from '../components/InsightCharts.jsx';
+import PurchaseDetailModal from '../components/PurchaseDetailModal.jsx';
 import SupplierForm from '../components/SupplierForm.jsx';
 import SupplierLedgerWindow from '../components/SupplierLedgerWindow.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
@@ -9,6 +12,8 @@ import { formatDate, formatMoney } from '../utils/formatters.js';
 
 function Suppliers() {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const initialSupplierIdRef = useRef(searchParams.get('supplier') || '');
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
@@ -16,12 +21,15 @@ function Suppliers() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingSupplier, setEditingSupplier] = useState(null);
   const [selectedSupplier, setSelectedSupplier] = useState(null);
+  const [selectedPurchase, setSelectedPurchase] = useState(null);
   const [ledgerData, setLedgerData] = useState({ purchases: [], payments: [] });
   const [isLedgerLoading, setIsLedgerLoading] = useState(false);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [isDeactivating, setIsDeactivating] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const shouldShowStatusColumn = status !== 'active';
 
   const loadSuppliers = useCallback(async () => {
     setIsLoading(true);
@@ -47,8 +55,9 @@ function Suppliers() {
     return () => window.clearTimeout(timer);
   }, [loadSuppliers]);
 
-  async function openLedger(supplier) {
+  const openLedger = useCallback(async (supplier) => {
     setSelectedSupplier(supplier);
+    setSelectedPurchase(null);
     setIsLedgerLoading(true);
     try {
       const [purchaseRes, paymentRes] = await Promise.all([
@@ -65,7 +74,19 @@ function Suppliers() {
     } finally {
       setIsLedgerLoading(false);
     }
-  }
+  }, [toast]);
+
+  useEffect(() => {
+    const targetId = initialSupplierIdRef.current;
+    if (!targetId || suppliers.length === 0) {
+      return;
+    }
+    const matched = suppliers.find((supplier) => supplier.id === targetId);
+    initialSupplierIdRef.current = '';
+    if (matched) {
+      openLedger(matched);
+    }
+  }, [openLedger, suppliers]);
 
   async function handleDeactivate(supplier) {
     setIsDeactivating(true);
@@ -89,6 +110,18 @@ function Suppliers() {
   );
   const suppliersWithDue = useMemo(
     () => suppliers.filter((supplier) => Number(supplier.currentDue || 0) > 0).length,
+    [suppliers]
+  );
+  const topPayables = useMemo(
+    () =>
+      suppliers
+        .filter((supplier) => Number(supplier.currentDue || 0) > 0)
+        .sort((a, b) => Number(b.currentDue || 0) - Number(a.currentDue || 0))
+        .slice(0, 6)
+        .map((supplier) => ({
+          label: supplier.name.length > 18 ? `${supplier.name.slice(0, 17)}…` : supplier.name,
+          due: Number(supplier.currentDue || 0),
+        })),
     [suppliers]
   );
 
@@ -148,6 +181,23 @@ function Suppliers() {
 
       {error ? <p className="form-error">{error}</p> : null}
 
+      {!isLoading && topPayables.length > 0 ? (
+        <section className="workspace-panel chart-panel">
+          <div className="table-header-row">
+            <div>
+              <h2>Top Supplier Payables</h2>
+              <p className="table-subtext">Highest pending amounts owed to listed suppliers</p>
+            </div>
+          </div>
+          <InsightBarChart
+            data={topPayables}
+            series={[{ dataKey: 'due', name: 'Payable Due', color: 'var(--warning)' }]}
+            layout="vertical"
+            heightClass="chart-box-small"
+          />
+        </section>
+      ) : null}
+
       <section className="workspace-panel customer-list-panel">
         <div className="table-header-row">
           <h2>Suppliers</h2>
@@ -179,6 +229,7 @@ function Suppliers() {
                   <th>Payable Due</th>
                   <th>Purchases</th>
                   <th>Last Activity</th>
+                  {shouldShowStatusColumn ? <th>Status</th> : null}
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -198,6 +249,13 @@ function Suppliers() {
                       </td>
                       <td data-label="Purchases">{supplier.totalPurchases || 0}</td>
                       <td data-label="Last activity">{formatDate(lastActivity)}</td>
+                      {shouldShowStatusColumn ? (
+                        <td data-label="Status">
+                          <span className={supplier.isActive ? 'status-pill success' : 'status-pill muted'}>
+                            {supplier.isActive ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                      ) : null}
                       <td data-label="Actions">
                         <div className="row-actions">
                           <button
@@ -262,23 +320,30 @@ function Suppliers() {
       ) : null}
 
       {selectedSupplier ? (
-        <div className="modal-backdrop">
+        <div className={`modal-backdrop${selectedPurchase ? ' print-hidden' : ''}`}>
           <div className="customer-detail-modal">
             <SupplierLedgerWindow
               supplier={selectedSupplier}
               purchases={ledgerData.purchases}
               payments={ledgerData.payments}
               isLoading={isLedgerLoading}
-              onClose={() => setSelectedSupplier(null)}
+              onClose={() => {
+                setSelectedPurchase(null);
+                setSelectedSupplier(null);
+              }}
               onEdit={(supplier) => {
+                setSelectedPurchase(null);
                 setSelectedSupplier(null);
                 setEditingSupplier(supplier);
                 setIsFormOpen(true);
               }}
+              onViewPurchase={setSelectedPurchase}
             />
           </div>
         </div>
       ) : null}
+
+      <PurchaseDetailModal purchase={selectedPurchase} onClose={() => setSelectedPurchase(null)} />
 
       {deactivateTarget ? (
         <ConfirmDialog

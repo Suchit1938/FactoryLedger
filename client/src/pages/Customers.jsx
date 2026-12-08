@@ -1,16 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Eye, Pencil, UserPlus, UserX } from 'lucide-react';
 import { billApi, customerApi, paymentApi, productApi } from '../services/api';
 import BillDetailModal from '../components/BillDetailModal.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import CustomerDetail from '../components/CustomerDetail.jsx';
 import CustomerForm from '../components/CustomerForm.jsx';
+import { InsightBarChart } from '../components/InsightCharts.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
-import { formatVarietyLabel, toTitleCase } from '../utils/productHelpers.js';
 import { formatDate, formatMoney } from '../utils/formatters.js';
 
 function Customers() {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const initialCustomerIdRef = useRef(searchParams.get('customer') || '');
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
@@ -32,6 +35,23 @@ function Customers() {
     [customers, selectedCustomer]
   );
   const shouldShowStatusColumn = status !== 'active';
+  const customerSummary = useMemo(() => {
+    const withDue = customers.filter((customer) => Number(customer.currentDue || 0) > 0);
+    const totalDue = withDue.reduce((sum, customer) => sum + Number(customer.currentDue || 0), 0);
+    const topReceivables = [...withDue]
+      .sort((a, b) => Number(b.currentDue || 0) - Number(a.currentDue || 0))
+      .slice(0, 6)
+      .map((c) => ({
+        label: c.name.length > 18 ? `${c.name.slice(0, 17)}…` : c.name,
+        due: Number(c.currentDue || 0),
+      }));
+    return {
+      count: customers.length,
+      withDueCount: withDue.length,
+      totalDue,
+      topReceivables,
+    };
+  }, [customers]);
 
   const loadCustomerLedger = useCallback(async () => {
     if (!selectedCustomer?.id) {
@@ -96,6 +116,18 @@ function Customers() {
   }, []);
 
   useEffect(() => {
+    const targetId = initialCustomerIdRef.current;
+    if (!targetId || customers.length === 0) {
+      return;
+    }
+    const matched = customers.find((customer) => customer.id === targetId);
+    initialCustomerIdRef.current = '';
+    if (matched) {
+      setSelectedCustomer(matched);
+    }
+  }, [customers]);
+
+  useEffect(() => {
     if (selectedCustomer && selectedStillExists) {
       setSelectedCustomer(selectedStillExists);
     }
@@ -154,6 +186,23 @@ function Customers() {
         </button>
       </header>
 
+      <div className="metric-grid">
+        <article className="metric-card">
+          <span>Customers listed</span>
+          <strong>{customerSummary.count}</strong>
+        </article>
+        <article className="metric-card">
+          <span>With pending due</span>
+          <strong>{customerSummary.withDueCount}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Total receivable due</span>
+          <strong className={customerSummary.totalDue > 0 ? 'amount-due' : ''}>
+            {formatMoney(customerSummary.totalDue)}
+          </strong>
+        </article>
+      </div>
+
       <section className="toolbar-panel">
         <label>
           Search customers
@@ -175,6 +224,23 @@ function Customers() {
       </section>
 
       {error ? <p className="form-error">{error}</p> : null}
+
+      {!isLoading && customerSummary.topReceivables.length > 0 ? (
+        <section className="workspace-panel chart-panel">
+          <div className="table-header-row">
+            <div>
+              <h2>Top Customer Receivables</h2>
+              <p className="table-subtext">Highest pending balances among listed customers</p>
+            </div>
+          </div>
+          <InsightBarChart
+            data={customerSummary.topReceivables}
+            series={[{ dataKey: 'due', name: 'Current Due', color: 'var(--danger)' }]}
+            layout="vertical"
+            heightClass="chart-box-small"
+          />
+        </section>
+      ) : null}
 
       <div className="customer-workspace">
         <section className="workspace-panel customer-list-panel">

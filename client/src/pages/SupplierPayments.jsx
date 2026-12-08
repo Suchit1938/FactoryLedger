@@ -44,6 +44,8 @@ const supplierPaymentsConfig = {
   listParties: async () => (await supplierApi.list({ status: 'active' })).suppliers,
   listPayments: async (params) => (await supplierPaymentApi.list(params)).payments,
   listDueDocs: async (supplierId) => (await purchaseApi.list({ supplier: supplierId, status: 'due' })).purchases,
+  getDoc: async (purchaseId) => (await purchaseApi.get(purchaseId)).purchase,
+  docModalType: 'purchase',
   createPayment: (payload) => supplierPaymentApi.create(payload),
   reversePayment: (id, payload) => supplierPaymentApi.reverse(id, payload),
 };

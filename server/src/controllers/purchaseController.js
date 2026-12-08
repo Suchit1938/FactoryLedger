@@ -3,6 +3,8 @@ const { Product } = require('../models/Product');
 const Purchase = require('../models/Purchase');
 const { StockMovement } = require('../models/StockMovement');
 const { Supplier, buyingRateModes } = require('../models/Supplier');
+const { applyLocationDelta } = require('./productController');
+const { recordAudit } = require('../services/auditService');
 const { formatProductDisplayName } = require('../utils/productDisplay');
 const {
   dateRangeQuery,
@@ -223,6 +225,7 @@ async function createPurchase(req, res, next) {
 
         const previousStock = product.currentStock;
         const newStock = roundMoney(previousStock + quantity);
+        applyLocationDelta(product, rawItem.location || req.body.location, quantity);
         product.currentStock = newStock;
         await product.save({ session });
 
@@ -350,6 +353,7 @@ async function cancelPurchase(req, res, next) {
 
         const previousStock = product.currentStock;
         const newStock = roundMoney(previousStock - Number(item.quantity || 0));
+        applyLocationDelta(product, 'Main Godown', -Number(item.quantity || 0));
         product.currentStock = newStock;
         await product.save({ session });
 
@@ -387,6 +391,14 @@ async function cancelPurchase(req, res, next) {
       purchase.cancelReason = reason;
       await purchase.save({ session });
       cancelledPurchase = purchase;
+    });
+
+    await recordAudit({
+      req,
+      action: 'purchase_cancelled',
+      entityType: 'purchase',
+      entityId: cancelledPurchase._id,
+      summary: `Cancelled purchase ${cancelledPurchase.purchaseNumber} (${cancelledPurchase.cancelReason})`,
     });
 
     res.json({ purchase: serializePurchase(cancelledPurchase) });

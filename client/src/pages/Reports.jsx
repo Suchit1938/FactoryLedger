@@ -1,14 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, Printer } from 'lucide-react';
+import { useOptionalAuth } from '../auth/AuthContext';
 import { reportApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
+import { InsightBarChart } from '../components/InsightCharts.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
+import { downloadCsvRows } from '../utils/billExport.js';
 import { formatMoney as money } from '../utils/formatters.js';
 import { isValidDateRange } from '../utils/validation.js';
 
 const reportOptions = [
   { id: 'sales', label: 'Sales' },
+  { id: 'purchases', label: 'Purchases', ownerOnly: true },
   { id: 'customerDues', label: 'Customer Dues' },
+  { id: 'supplierDues', label: 'Supplier Dues', ownerOnly: true },
+  { id: 'profit', label: 'Profit Balance', ownerOnly: true },
+  { id: 'expenses', label: 'Expenses & Rent', ownerOnly: true },
   { id: 'stockMovements', label: 'Stock Movement' },
   { id: 'lowStock', label: 'Low Stock' },
   { id: 'productSales', label: 'Product Sales' },
@@ -16,25 +23,6 @@ const reportOptions = [
 
 function dateValue(date) {
   return date.toISOString().slice(0, 10);
-}
-
-function downloadCsv(filename, rows) {
-  if (!rows.length) {
-    return;
-  }
-
-  const headers = Object.keys(rows[0]);
-  const escapeCell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
-  const csv = [headers.join(','), ...rows.map((row) => headers.map((header) => escapeCell(row[header])).join(','))].join(
-    '\n'
-  );
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function validateReportDateFields(from, to) {
@@ -71,10 +59,47 @@ function summaryItems(reportType, totals = {}) {
     ];
   }
 
+  if (reportType === 'purchases') {
+    return [
+      ['Purchases', totals.activePurchases ?? totals.purchases ?? 0],
+      ['Total', money(totals.total)],
+      ['Paid', money(totals.paid)],
+      ['Payable Due', money(totals.due)],
+    ];
+  }
+
   if (reportType === 'customerDues') {
     return [
       ['Customers', totals.customers || 0],
       ['Total due', money(totals.totalDue)],
+    ];
+  }
+
+  if (reportType === 'supplierDues') {
+    return [
+      ['Suppliers', totals.suppliers || 0],
+      ['Total payable', money(totals.totalDue)],
+    ];
+  }
+
+  if (reportType === 'profit') {
+    return [
+      ['Sales Revenue', money(totals.salesAmount)],
+      ['Est. Product Cost', money(totals.estimatedCost)],
+      ['Gross Profit', money(totals.grossProfit)],
+      ['Warehouse Rent', money(totals.warehouseRent)],
+      ['Other Expenses', money(totals.otherExpenses)],
+      ['Net Profit Balance', money(totals.netProfit)],
+      ['Net Margin', `${Number(totals.netMarginPercent ?? totals.marginPercent ?? 0).toFixed(1)}%`],
+    ];
+  }
+
+  if (reportType === 'expenses') {
+    return [
+      ['Entries', totals.count || 0],
+      ['Total Expenses', money(totals.totalAmount)],
+      ['Warehouse Rent', money(totals.warehouseRentTotal)],
+      ['Other Overhead', money(totals.otherExpensesTotal)],
     ];
   }
 
@@ -94,6 +119,8 @@ function summaryItems(reportType, totals = {}) {
 }
 
 function Reports() {
+  const { user } = useOptionalAuth() || {};
+  const isOwner = (user?.role || 'owner') === 'owner';
   const toast = useToast();
   const today = useMemo(() => new Date(), []);
   const [reportType, setReportType] = useState('sales');
@@ -104,7 +131,14 @@ function Reports() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const usesDateRange = ['sales', 'stockMovements', 'productSales'].includes(reportType);
+  const visibleReportOptions = useMemo(
+    () => reportOptions.filter((option) => isOwner || !option.ownerOnly),
+    [isOwner]
+  );
+
+  const usesDateRange = ['sales', 'purchases', 'profit', 'expenses', 'stockMovements', 'productSales'].includes(
+    reportType
+  );
   const dateFieldErrors = validateReportDateFields(from, to);
 
   useEffect(() => {
@@ -158,7 +192,7 @@ function Reports() {
               return;
             }
 
-            downloadCsv(csvName, report.rows);
+            downloadCsvRows(csvName, report.rows);
             toast.success('CSV export started.');
           }}>
             <Download size={16} aria-hidden="true" />
@@ -168,12 +202,18 @@ function Reports() {
       </header>
 
       <section className="report-tabs" aria-label="Report type">
-        {reportOptions.map((option) => (
+        {visibleReportOptions.map((option) => (
           <button
             className={reportType === option.id ? 'active' : ''}
             key={option.id}
             type="button"
-            onClick={() => setReportType(option.id)}
+            onClick={() => {
+              if (option.id !== reportType) {
+                setIsLoading(true);
+                setReport({ totals: {}, rows: [] });
+                setReportType(option.id);
+              }
+            }}
           >
             {option.label}
           </button>
@@ -226,11 +266,30 @@ function Reports() {
         ))}
       </section>
 
+      {!isLoading && report.rows.length > 0 ? <ReportVisualPanel reportType={reportType} rows={report.rows} /> : null}
+
       <section className="workspace-panel report-print-area">
         <div className="table-header-row">
           <h2>{activeLabel}</h2>
           <span>{report.rows.length} rows</span>
         </div>
+
+        {reportType === 'profit' && !isLoading && report.totals?.productsWithoutCost > 0 ? (
+          <p className="table-subtext" style={{ marginBottom: '12px' }}>
+            {report.totals.productsWithoutCost} sold product{report.totals.productsWithoutCost === 1 ? '' : 's'} have no
+            purchase or stock-in buying rate recorded yet and are excluded from Estimated Cost &amp; Profit totals.
+          </p>
+        ) : null}
+
+        {reportType === 'profit' && !isLoading && report.expenseBreakdown?.length > 0 ? (
+          <div className="quick-actions" style={{ marginBottom: '12px' }}>
+            {report.expenseBreakdown.map((item) => (
+              <span className="status-pill muted" key={item.category}>
+                {item.label}: {money(item.amount)}
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         {isLoading ? (
           <p className="empty-copy">Loading report...</p>
@@ -243,6 +302,124 @@ function Reports() {
           <ReportTable reportType={reportType} rows={report.rows} />
         )}
       </section>
+    </section>
+  );
+}
+
+function shortenChartLabel(value, maxLen = 18) {
+  const text = String(value || '').trim();
+  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+}
+
+function ReportVisualPanel({ reportType, rows = [] }) {
+  if (reportType === 'stockMovements' || rows.length === 0) {
+    return null;
+  }
+
+  let title = '';
+  let subtitle = '';
+  let data = [];
+  let series = [];
+  let isCurrency = true;
+  let colorByPoint = false;
+
+  if (reportType === 'sales' || reportType === 'purchases') {
+    const isPurchase = reportType === 'purchases';
+    const grouped = new Map();
+    for (const row of rows) {
+      if (row.status === 'cancelled') continue;
+      const party = (isPurchase ? row.supplierNameSnapshot : row.customerNameSnapshot) || 'Party';
+      const entry = grouped.get(party) || { label: shortenChartLabel(party), paid: 0, due: 0, total: 0 };
+      entry.paid += Number(row.paidAmount || 0);
+      entry.due += Number(row.dueAmount || 0);
+      entry.total += Number(row.total || 0);
+      grouped.set(party, entry);
+    }
+    data = Array.from(grouped.values()).sort((a, b) => b.total - a.total).slice(0, 6);
+    if (data.length === 0) return null;
+    title = isPurchase ? 'Top Suppliers (Paid vs Due)' : 'Top Customers (Collected vs Due)';
+    subtitle = 'Active entries in selected date range';
+    series = [
+      { dataKey: 'paid', name: 'Paid', color: 'var(--success)' },
+      { dataKey: 'due', name: 'Due', color: 'var(--warning)' },
+    ];
+  } else if (reportType === 'customerDues' || reportType === 'supplierDues') {
+    title = reportType === 'supplierDues' ? 'Highest Supplier Payables' : 'Highest Customer Receivables';
+    subtitle = 'Top pending balances';
+    data = [...rows]
+      .sort((a, b) => Number(b.currentDue || 0) - Number(a.currentDue || 0))
+      .slice(0, 6)
+      .map((row) => ({ label: shortenChartLabel(row.name), currentDue: Number(row.currentDue || 0) }));
+    series = [{ dataKey: 'currentDue', name: 'Current Due', color: 'var(--danger)' }];
+  } else if (reportType === 'profit') {
+    title = 'Product Profit Comparison';
+    subtitle = 'Sales revenue vs estimated cost & gross profit';
+    data = rows.slice(0, 6).map((row) => ({
+      label: shortenChartLabel(row.productName),
+      salesAmount: Number(row.salesAmount || 0),
+      estimatedCost: Number(row.estimatedCost || 0),
+      grossProfit: Number(row.grossProfit || 0),
+    }));
+    series = [
+      { dataKey: 'salesAmount', name: 'Sales', color: 'var(--primary)' },
+      { dataKey: 'estimatedCost', name: 'Est. Cost', color: 'var(--warning)' },
+      { dataKey: 'grossProfit', name: 'Gross Profit', color: 'var(--success)' },
+    ];
+  } else if (reportType === 'expenses') {
+    const grouped = new Map();
+    for (const row of rows) {
+      const cat = row.categoryLabel || 'Other';
+      const entry = grouped.get(cat) || { label: shortenChartLabel(cat), amount: 0 };
+      entry.amount += Number(row.amount || 0);
+      grouped.set(cat, entry);
+    }
+    data = Array.from(grouped.values()).sort((a, b) => b.amount - a.amount);
+    title = 'Expenses by Category';
+    subtitle = 'Total spend per overhead category';
+    series = [{ dataKey: 'amount', name: 'Amount' }];
+    colorByPoint = true;
+  } else if (reportType === 'lowStock') {
+    title = 'Low Stock vs Threshold';
+    subtitle = 'Cartons on hand compared to reorder level';
+    isCurrency = false;
+    data = rows.slice(0, 8).map((row) => ({
+      label: shortenChartLabel(row.displayName),
+      currentStock: Number(row.currentStock || 0),
+      threshold: Number(row.lowStockThreshold || 0),
+    }));
+    series = [
+      { dataKey: 'currentStock', name: 'Current Stock', color: 'var(--danger)' },
+      { dataKey: 'threshold', name: 'Threshold', color: 'var(--primary)' },
+    ];
+  } else if (reportType === 'productSales') {
+    title = 'Top Selling Products';
+    subtitle = 'Revenue by product in selected date range';
+    data = [...rows]
+      .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0))
+      .slice(0, 7)
+      .map((row) => ({ label: shortenChartLabel(row.productName), amount: Number(row.amount || 0) }));
+    series = [{ dataKey: 'amount', name: 'Sales Amount', color: 'var(--primary)' }];
+  }
+
+  if (data.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="workspace-panel chart-panel print-hidden">
+      <div className="table-header-row">
+        <div>
+          <h2>{title}</h2>
+          <p className="table-subtext">{subtitle}</p>
+        </div>
+      </div>
+      <InsightBarChart
+        data={data}
+        series={series}
+        isCurrency={isCurrency}
+        colorByPoint={colorByPoint}
+        heightClass="chart-box-medium"
+      />
     </section>
   );
 }
@@ -266,16 +443,16 @@ function ReportTable({ reportType, rows }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.billNumber}</td>
-                <td>
+                <td data-label="Bill">{row.billNumber}</td>
+                <td data-label="Customer">
                   <strong>{row.customerNameSnapshot}</strong>
                   <p className="table-subtext">{row.customerPhoneSnapshot}</p>
                 </td>
-                <td>{money(row.total)}</td>
-                <td>{money(row.paidAmount)}</td>
-                <td className={row.dueAmount > 0 ? 'amount-due' : ''}>{money(row.dueAmount)}</td>
-                <td>{row.status}</td>
-                <td>{new Date(row.createdAt).toLocaleDateString()}</td>
+                <td data-label="Total">{money(row.total)}</td>
+                <td data-label="Paid">{money(row.paidAmount)}</td>
+                <td data-label="Due" className={row.dueAmount > 0 ? 'amount-due' : ''}>{money(row.dueAmount)}</td>
+                <td data-label="Status">{row.status}</td>
+                <td data-label="Date">{new Date(row.createdAt).toLocaleDateString()}</td>
               </tr>
             ))}
           </tbody>
@@ -284,13 +461,53 @@ function ReportTable({ reportType, rows }) {
     );
   }
 
-  if (reportType === 'customerDues') {
+  if (reportType === 'purchases') {
     return (
       <div className="table-shell">
         <table>
           <thead>
             <tr>
-              <th>Customer</th>
+              <th>Purchase</th>
+              <th>Supplier</th>
+              <th>Total</th>
+              <th>Paid</th>
+              <th>Due</th>
+              <th>Status</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td data-label="Purchase">
+                  <strong>{row.purchaseNumber}</strong>
+                  {row.supplierBillNumber ? <p className="table-subtext">Ref: {row.supplierBillNumber}</p> : null}
+                </td>
+                <td data-label="Supplier">
+                  <strong>{row.supplierNameSnapshot}</strong>
+                  <p className="table-subtext">{row.supplierPhoneSnapshot || '-'}</p>
+                </td>
+                <td data-label="Total">{money(row.total)}</td>
+                <td data-label="Paid">{money(row.paidAmount)}</td>
+                <td data-label="Due" className={row.dueAmount > 0 ? 'amount-due' : ''}>{money(row.dueAmount)}</td>
+                <td data-label="Status">{row.status}</td>
+                <td data-label="Date">{new Date(row.createdAt).toLocaleDateString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (reportType === 'customerDues' || reportType === 'supplierDues') {
+    const partyLabel = reportType === 'supplierDues' ? 'Supplier' : 'Customer';
+    return (
+      <div className="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th>{partyLabel}</th>
               <th>Phone</th>
               <th>Opening Due</th>
               <th>Current Due</th>
@@ -300,11 +517,84 @@ function ReportTable({ reportType, rows }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.name}</td>
-                <td>{row.phone}</td>
-                <td>{money(row.openingDue)}</td>
-                <td className="amount-due">{money(row.currentDue)}</td>
-                <td>{row.isActive ? 'Active' : 'Inactive'}</td>
+                <td data-label={partyLabel}>{row.name}</td>
+                <td data-label="Phone">{row.phone || '-'}</td>
+                <td data-label="Opening Due">{money(row.openingDue)}</td>
+                <td data-label="Current Due" className="amount-due">{money(row.currentDue)}</td>
+                <td data-label="Status">{row.isActive ? 'Active' : 'Inactive'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (reportType === 'profit') {
+    return (
+      <div className="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Qty Sold (Ctns)</th>
+              <th>Sales</th>
+              <th>Avg Cost / Ctn</th>
+              <th>Est. Cost</th>
+              <th>Gross Profit</th>
+              <th>Margin</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={row.product || row.id || index}>
+                <td data-label="Product">
+                  <strong>{row.productName}</strong>
+                  <p className="table-subtext">
+                    {row.billCount} bill{row.billCount === 1 ? '' : 's'}
+                    {row.costSource === 'stock-in' ? ' · Cost from stock-in' : ''}
+                  </p>
+                </td>
+                <td data-label="Qty Sold (Ctns)">{row.quantity}</td>
+                <td data-label="Sales">{money(row.salesAmount)}</td>
+                <td data-label="Avg Cost / Ctn">{row.avgCostPerCarton != null ? money(row.avgCostPerCarton) : 'No cost data'}</td>
+                <td data-label="Est. Cost">{row.estimatedCost != null ? money(row.estimatedCost) : '-'}</td>
+                <td data-label="Gross Profit" className={row.grossProfit != null && row.grossProfit < 0 ? 'amount-due' : ''}>
+                  {row.grossProfit != null ? money(row.grossProfit) : '-'}
+                </td>
+                <td data-label="Margin">{row.marginPercent != null ? `${Number(row.marginPercent).toFixed(1)}%` : '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (reportType === 'expenses') {
+    return (
+      <div className="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th>Expense</th>
+              <th>Category</th>
+              <th>Amount</th>
+              <th>Method</th>
+              <th>Date</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td data-label="Expense">
+                  <strong>{row.title}</strong>
+                  {row.note ? <p className="table-subtext">{row.note}</p> : null}
+                </td>
+                <td data-label="Category">{row.categoryLabel}</td>
+                <td data-label="Amount"><strong>{money(row.amount)}</strong></td>
+                <td data-label="Method" className="text-capitalize">{row.method}</td>
+                <td data-label="Date">{new Date(row.expenseDate).toLocaleDateString()}</td>
               </tr>
             ))}
           </tbody>
@@ -333,19 +623,19 @@ function ReportTable({ reportType, rows }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.productName}</td>
-                <td>{row.type}</td>
-                <td>{row.quantity}</td>
-                <td>{row.previousStock}</td>
-                <td>{row.newStock}</td>
-                <td>{row.reason}</td>
-                <td>{row.partyName || '-'}</td>
-                <td>
+                <td data-label="Product">{row.productName}</td>
+                <td data-label="Type">{row.type}</td>
+                <td data-label="Qty">{row.quantity}</td>
+                <td data-label="Previous">{row.previousStock}</td>
+                <td data-label="New">{row.newStock}</td>
+                <td data-label="Reason">{row.reason}</td>
+                <td data-label="Party">{row.partyName || '-'}</td>
+                <td data-label="Buying Rate">
                   {row.buyingRate != null
                     ? `${money(row.buyingRate)}${row.buyingRateMode ? ` / ${row.buyingRateMode}` : ''}`
                     : '-'}
                 </td>
-                <td>{new Date(row.createdAt).toLocaleDateString()}</td>
+                <td data-label="Date">{new Date(row.createdAt).toLocaleDateString()}</td>
               </tr>
             ))}
           </tbody>
@@ -369,10 +659,10 @@ function ReportTable({ reportType, rows }) {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id}>
-                <td>{row.displayName}</td>
-                <td className="amount-due">{row.currentStock}</td>
-                <td>{row.lowStockThreshold}</td>
-                <td>{money(row.rate)}</td>
+                <td data-label="Product">{row.displayName}</td>
+                <td data-label="Current Stock" className="amount-due">{row.currentStock}</td>
+                <td data-label="Threshold">{row.lowStockThreshold}</td>
+                <td data-label="Rate">{money(row.rate)}</td>
               </tr>
             ))}
           </tbody>
@@ -396,11 +686,11 @@ function ReportTable({ reportType, rows }) {
         <tbody>
           {rows.map((row) => (
             <tr key={`${row.product}-${row.unit}`}>
-              <td>{row.productName}</td>
-              <td>{row.unit}</td>
-              <td>{row.quantity}</td>
-              <td>{money(row.amount)}</td>
-              <td>{row.billCount}</td>
+              <td data-label="Product">{row.productName}</td>
+              <td data-label="Unit">{row.unit}</td>
+              <td data-label="Qty Sold">{row.quantity}</td>
+              <td data-label="Amount">{money(row.amount)}</td>
+              <td data-label="Bills">{row.billCount}</td>
             </tr>
           ))}
         </tbody>

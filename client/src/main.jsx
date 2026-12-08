@@ -10,6 +10,7 @@ import ToastProvider from './components/ToastProvider.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import BillHistory from './pages/BillHistory.jsx';
 import Dues from './pages/Dues.jsx';
+import Expenses from './pages/Expenses.jsx';
 import Login from './pages/Login.jsx';
 import Customers from './pages/Customers.jsx';
 import Inventory from './pages/Inventory.jsx';
@@ -40,13 +41,16 @@ function App() {
                 <Route path="/bill-history" element={<BillHistory />} />
                 <Route path="/payments" element={<Payments />} />
                 <Route path="/dues" element={<Dues />} />
-                <Route path="/suppliers" element={<Suppliers />} />
-                <Route path="/new-purchase" element={<NewPurchase />} />
-                <Route path="/purchase-history" element={<PurchaseHistory />} />
-                <Route path="/supplier-payments" element={<SupplierPayments />} />
-                <Route path="/supplier-dues" element={<SupplierDues />} />
                 <Route path="/reports" element={<Reports />} />
-                <Route path="/settings" element={<Settings />} />
+                <Route element={<ProtectedRoute allowedRoles={['owner']} />}>
+                  <Route path="/expenses" element={<Expenses />} />
+                  <Route path="/suppliers" element={<Suppliers />} />
+                  <Route path="/new-purchase" element={<NewPurchase />} />
+                  <Route path="/purchase-history" element={<PurchaseHistory />} />
+                  <Route path="/supplier-payments" element={<SupplierPayments />} />
+                  <Route path="/supplier-dues" element={<SupplierDues />} />
+                  <Route path="/settings" element={<Settings />} />
+                </Route>
               </Route>
             </Route>
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

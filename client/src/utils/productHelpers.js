@@ -63,11 +63,11 @@ export function formatProductDisplayName(product) {
   return meta ? `${product.name} (${meta})` : product.name;
 }
 
-export function normalizeProductPart(value) {
+function normalizeProductPart(value) {
   return String(value || '').trim().toLowerCase();
 }
 
-export function productIdentityKey(product) {
+function productIdentityKey(product) {
   return [
     normalizeProductPart(product.name),
     normalizeProductPart(product.category),

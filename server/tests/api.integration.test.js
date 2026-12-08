@@ -704,3 +704,310 @@ test('payments API clears opening due first, supports settlement discount, and r
   assert.equal(dashboardAfterReverse.body.metrics.todayPaid, 0);
   assert.equal(dashboardAfterReverse.body.metrics.totalOutstanding, 600);
 });
+
+test('Reports cover purchases, supplier dues, and gross profit while statements track running balances', async () => {
+  // Configure settings with defaultTax, defaultDiscount, upiId, bankDetails (no GST)
+  const settingsRes = await request(app)
+    .put('/api/settings')
+    .set('Authorization', authHeader)
+    .send({
+      companyName: 'CupWorks Factory',
+      phone: '9876543210',
+      address: 'Industrial Estate',
+      billTitle: 'Paper Tea Cup Bill',
+      footerNote: 'Thank you',
+      defaultDiscount: 10,
+      defaultTax: 5,
+      upiId: 'cupworks@upi',
+      bankDetails: 'SBI Acc 12345 IFSC SBIN0001',
+    });
+  assert.equal(settingsRes.status, 200);
+  assert.equal(settingsRes.body.settings.defaultDiscount, 10);
+  assert.equal(settingsRes.body.settings.defaultTax, 5);
+  assert.equal(settingsRes.body.settings.upiId, 'cupworks@upi');
+  assert.equal(settingsRes.body.settings.bankDetails, 'SBI Acc 12345 IFSC SBIN0001');
+  assert.equal(settingsRes.body.settings.gstNumber, undefined);
+
+  const product = await request(app)
+    .post('/api/products')
+    .set('Authorization', authHeader)
+    .send({
+      name: 'Paper Tea Cup',
+      category: 'spectra',
+      variety: '85',
+      packagingSize: '30',
+      packetCountPerCarton: 1,
+      rateMode: 'packet',
+      rate: 120,
+      currentStock: 0,
+      lowStockThreshold: 5,
+    });
+  assert.equal(product.status, 201);
+  const productId = product.body.product.id;
+
+  const supplier = await request(app)
+    .post('/api/suppliers')
+    .set('Authorization', authHeader)
+    .send({ name: 'Reel Mills', phone: '9876543222', openingDue: 200 });
+  assert.equal(supplier.status, 201);
+  const supplierId = supplier.body.supplier.id;
+
+  const customer = await request(app)
+    .post('/api/customers')
+    .set('Authorization', authHeader)
+    .send({ name: 'Tea Point', phone: '9876543211', openingDue: 100 });
+  assert.equal(customer.status, 201);
+  const customerId = customer.body.customer.id;
+
+  // Purchase 10 cartons @ 80/carton = 800, paid 300 -> due 500
+  const purchase = await request(app)
+    .post('/api/purchases')
+    .set('Authorization', authHeader)
+    .send({
+      supplier: supplierId,
+      supplierBillNumber: 'RM-99',
+      items: [{ product: productId, quantity: 10, rate: 80, rateMode: 'carton' }],
+      paidAmount: 300,
+    });
+  assert.equal(purchase.status, 201);
+
+  // Supplier payment 150 + 50 discount = 200 settled -> supplier due 200 + 500 - 200 = 500
+  const supplierPay = await request(app)
+    .post('/api/supplier-payments')
+    .set('Authorization', authHeader)
+    .send({ supplier: supplierId, amount: 150, discountAmount: 50, method: 'bank' });
+  assert.equal(supplierPay.status, 201);
+
+  // Bill 4 cartons @ 120/packet = 480; settings apply defaultDiscount=10 and defaultTax=5 -> total 475, paid 180 -> due 295
+  const bill = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [{ product: productId, quantity: 4, rate: 120, rateMode: 'packet' }],
+      paidAmount: 180,
+    });
+  assert.equal(bill.status, 201);
+  assert.equal(bill.body.bill.total, 475);
+  assert.equal(bill.body.bill.companySnapshot.upiId, 'cupworks@upi');
+  assert.equal(bill.body.bill.companySnapshot.bankDetails, 'SBI Acc 12345 IFSC SBIN0001');
+
+  // Customer payment 150 -> customer due 100 + 295 - 150 = 245
+  const customerPay = await request(app)
+    .post('/api/payments')
+    .set('Authorization', authHeader)
+    .send({ customer: customerId, amount: 150, method: 'upi' });
+  assert.equal(customerPay.status, 201);
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  const purchasesReport = await request(app)
+    .get(`/api/reports/purchases?from=${today}&to=${today}`)
+    .set('Authorization', authHeader);
+  assert.equal(purchasesReport.status, 200);
+  assert.equal(purchasesReport.body.totals.activePurchases, 1);
+  assert.equal(purchasesReport.body.totals.total, 800);
+
+  const supplierDuesReport = await request(app)
+    .get('/api/reports/supplier-dues')
+    .set('Authorization', authHeader);
+  assert.equal(supplierDuesReport.status, 200);
+  assert.equal(supplierDuesReport.body.totals.suppliers, 1);
+  assert.equal(supplierDuesReport.body.totals.totalDue, 500);
+
+  const profitReport = await request(app)
+    .get(`/api/reports/profit?from=${today}&to=${today}`)
+    .set('Authorization', authHeader);
+  assert.equal(profitReport.status, 200);
+  assert.equal(profitReport.body.totals.salesAmount, 480);
+  assert.equal(profitReport.body.totals.estimatedCost, 320); // 4 * 80
+  assert.equal(profitReport.body.totals.grossProfit, 160);
+  assert.equal(profitReport.body.totals.marginPercent, 33.33);
+
+  const customerStatement = await request(app)
+    .get(`/api/customers/${customerId}/statement`)
+    .set('Authorization', authHeader);
+  assert.equal(customerStatement.status, 200);
+  assert.equal(customerStatement.body.statement.openingBalance, 100);
+  assert.equal(customerStatement.body.statement.totalDebit, 475);
+  assert.equal(customerStatement.body.statement.totalCredit, 330); // 180 on-bill + 150 payment
+  assert.equal(customerStatement.body.statement.closingBalance, 245);
+  assert.equal(customerStatement.body.statement.rows.length, 3);
+
+  const supplierStatement = await request(app)
+    .get(`/api/suppliers/${supplierId}/statement`)
+    .set('Authorization', authHeader);
+  assert.equal(supplierStatement.status, 200);
+  assert.equal(supplierStatement.body.statement.openingBalance, 200);
+  assert.equal(supplierStatement.body.statement.totalDebit, 800);
+  assert.equal(supplierStatement.body.statement.totalCredit, 500); // 300 on-purchase + 150 + 50 discount
+  assert.equal(supplierStatement.body.statement.closingBalance, 500);
+  assert.equal(supplierStatement.body.statement.rows.length, 3);
+});
+
+test('Warehouse rent, expenses, net profit balance, godowns, physical count, credit limit, staff role, and backup work end-to-end', async () => {
+  // Configure monthlyWarehouseRent and multiple warehouse locations
+  const settingsRes = await request(app)
+    .put('/api/settings')
+    .set('Authorization', authHeader)
+    .send({
+      companyName: 'CupTrading Co',
+      monthlyWarehouseRent: 100,
+      warehouseLocations: ['Main Godown', 'Shop Floor'],
+    });
+  assert.equal(settingsRes.status, 200);
+  assert.equal(settingsRes.body.settings.monthlyWarehouseRent, 100);
+  assert.deepEqual(settingsRes.body.settings.warehouseLocations, ['Main Godown', 'Shop Floor']);
+
+  const product = await request(app)
+    .post('/api/products')
+    .set('Authorization', authHeader)
+    .send({
+      name: 'Paper Tea Cup',
+      category: 'spectra',
+      variety: '55',
+      rate: 100,
+      currentStock: 0,
+      lowStockThreshold: 5,
+    });
+  const productId = product.body.product.id;
+
+  const supplier = await request(app)
+    .post('/api/suppliers')
+    .set('Authorization', authHeader)
+    .send({ name: 'Mill One', phone: '9876543300' });
+  const supplierId = supplier.body.supplier.id;
+
+  // Purchase 10 cartons @ 60 = 600
+  const purchase = await request(app)
+    .post('/api/purchases')
+    .set('Authorization', authHeader)
+    .send({
+      supplier: supplierId,
+      items: [{ product: productId, quantity: 10, rate: 60, rateMode: 'carton' }],
+      paidAmount: 600,
+    });
+  assert.equal(purchase.status, 201);
+
+  // Transfer 3 cartons to Shop Floor
+  const transfer = await request(app)
+    .post(`/api/products/${productId}/transfer`)
+    .set('Authorization', authHeader)
+    .send({ fromLocation: 'Main Godown', toLocation: 'Shop Floor', quantity: 3 });
+  assert.equal(transfer.status, 200);
+  assert.equal(transfer.body.product.currentStock, 10);
+  assert.equal(transfer.body.product.locationStocks.length, 2);
+
+  // Physical stock count reduces stock from 10 to 9
+  const physicalCount = await request(app)
+    .post('/api/products/physical-count')
+    .set('Authorization', authHeader)
+    .send({
+      items: [{ product: productId, countedStock: 9 }],
+      reason: 'wastage',
+      note: '1 damaged carton',
+    });
+  assert.equal(physicalCount.status, 200);
+  assert.equal(physicalCount.body.updatedCount, 1);
+
+  const productsAfterCount = await request(app).get('/api/products').set('Authorization', authHeader);
+  assert.equal(productsAfterCount.body.products[0].currentStock, 9);
+  assert.equal(productsAfterCount.body.summary.totalStockValue, 540); // 9 * 60
+
+  // Customer with creditLimit and follow-up date
+  const customer = await request(app)
+    .post('/api/customers')
+    .set('Authorization', authHeader)
+    .send({ name: 'Bazar Chai', phone: '9876543311', creditLimit: 150 });
+  const customerId = customer.body.customer.id;
+  assert.equal(customer.body.customer.creditLimit, 150);
+
+  const bill = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [{ product: productId, quantity: 2, rate: 100, rateMode: 'packet' }],
+      paidAmount: 0,
+    });
+  assert.equal(bill.status, 201); // revenue 200, cost 120, gross profit 80
+
+  const followUp = await request(app)
+    .patch(`/api/customers/${customerId}/follow-up`)
+    .set('Authorization', authHeader)
+    .send({ followUpDate: new Date().toISOString().slice(0, 10), followUpNote: 'Will pay Friday' });
+  assert.equal(followUp.status, 200);
+
+  const dues = await request(app).get('/api/payments/dues').set('Authorization', authHeader);
+  assert.equal(dues.body.dues[0].creditLimit, 150);
+  assert.equal(dues.body.dues[0].followUpNote, 'Will pay Friday');
+
+  // Log monthly warehouse rent (100) + other expense (20) -> total expenses 120, net profit 80 - 120 = -40
+  const rentMonth = new Date().toISOString().slice(0, 7);
+  const rentRes = await request(app)
+    .post('/api/expenses/log-monthly-rent')
+    .set('Authorization', authHeader)
+    .send({ month: rentMonth, method: 'bank' });
+  assert.equal(rentRes.status, 201);
+
+  const dupRent = await request(app)
+    .post('/api/expenses/log-monthly-rent')
+    .set('Authorization', authHeader)
+    .send({ month: rentMonth, method: 'bank' });
+  assert.equal(dupRent.status, 409);
+
+  const otherExpense = await request(app)
+    .post('/api/expenses')
+    .set('Authorization', authHeader)
+    .send({ title: 'Tempo Freight', category: 'transport', amount: 20, method: 'cash' });
+  assert.equal(otherExpense.status, 201);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const profit = await request(app)
+    .get(`/api/reports/profit?from=${today}&to=${today}`)
+    .set('Authorization', authHeader);
+  assert.equal(profit.status, 200);
+  assert.equal(profit.body.totals.grossProfit, 80);
+  assert.equal(profit.body.totals.warehouseRent, 100);
+  assert.equal(profit.body.totals.otherExpenses, 20);
+  assert.equal(profit.body.totals.netProfit, -40);
+
+  // Staff role creation & permissions
+  const staffCreate = await request(app)
+    .post('/api/staff')
+    .set('Authorization', authHeader)
+    .send({ name: 'Counter Clerk', email: 'clerk@test.local', password: 'Password123!' });
+  assert.equal(staffCreate.status, 201);
+
+  const staffLogin = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'clerk@test.local', password: 'Password123!' });
+  assert.equal(staffLogin.status, 200);
+  assert.equal(staffLogin.body.user.role, 'staff');
+  const staffHeader = `Bearer ${staffLogin.body.token}`;
+
+  const staffBillAllowed = await request(app).get('/api/bills').set('Authorization', staffHeader);
+  assert.equal(staffBillAllowed.status, 200);
+
+  const staffBlockedProfit = await request(app)
+    .get(`/api/reports/profit?from=${today}&to=${today}`)
+    .set('Authorization', staffHeader);
+  assert.equal(staffBlockedProfit.status, 403);
+
+  const staffBlockedExpenses = await request(app).get('/api/expenses').set('Authorization', staffHeader);
+  assert.equal(staffBlockedExpenses.status, 403);
+
+  const staffBlockedBackup = await request(app).get('/api/admin/backup').set('Authorization', staffHeader);
+  assert.equal(staffBlockedBackup.status, 403);
+
+  // Owner backup & audit logs
+  const backup = await request(app).get('/api/admin/backup').set('Authorization', authHeader);
+  assert.equal(backup.status, 200);
+  assert.equal(backup.body.counts.expenses, 2);
+  assert.equal(backup.body.data.products.length, 1);
+
+  const logs = await request(app).get('/api/admin/audit-logs').set('Authorization', authHeader);
+  assert.equal(logs.status, 200);
+  assert.ok(logs.body.logs.some((log) => log.action === 'backup_exported'));
+  assert.ok(logs.body.logs.some((log) => log.action === 'warehouse_rent_logged'));
+});

@@ -9,7 +9,7 @@ const {
 
 const router = express.Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireAuth.requireOwner);
 
 router.get('/', listSupplierPayments);
 router.post('/', createSupplierPayment);

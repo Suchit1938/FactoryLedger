@@ -46,15 +46,20 @@ export function buildWhatsAppShareUrl(bill) {
   return phone ? `https://wa.me/${phone}?text=${text}` : `https://wa.me/?text=${text}`;
 }
 
-export function billFileBaseName(bill) {
-  const rawNumber = String(bill?.billNumber || 'bill').trim();
-  const safeNumber = rawNumber.replace(/[^a-zA-Z0-9_-]+/g, '-');
-  return safeNumber || 'bill';
+export function sanitizeExportFileName(rawName, fallback = 'document') {
+  const safe = String(rawName || fallback)
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-');
+  return safe || fallback;
+}
+
+function billFileBaseName(bill) {
+  return sanitizeExportFileName(bill?.billNumber, 'bill');
 }
 
 export async function exportElementToPngDataUrl(element) {
   if (!element) {
-    throw new Error('Bill preview is not ready yet');
+    throw new Error('Preview is not ready yet');
   }
 
   return toPng(element, {
@@ -64,12 +69,16 @@ export async function exportElementToPngDataUrl(element) {
   });
 }
 
-export async function downloadBillPng(element, bill) {
+export async function downloadElementPng(element, fileBaseName) {
   const dataUrl = await exportElementToPngDataUrl(element);
   const link = document.createElement('a');
-  link.download = `${billFileBaseName(bill)}.png`;
+  link.download = `${sanitizeExportFileName(fileBaseName, 'document')}.png`;
   link.href = dataUrl;
   link.click();
+}
+
+export async function downloadBillPng(element, bill) {
+  return downloadElementPng(element, billFileBaseName(bill));
 }
 
 export async function copyBillImageToClipboard(element) {
@@ -82,7 +91,7 @@ export async function copyBillImageToClipboard(element) {
   await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
 }
 
-export async function downloadBillPdf(element, bill) {
+export async function downloadElementPdf(element, fileBaseName, { maxWidthMm = 148 } = {}) {
   const dataUrl = await exportElementToPngDataUrl(element);
   const image = await loadImage(dataUrl);
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -92,7 +101,7 @@ export async function downloadBillPdf(element, bill) {
   const maxWidth = pageWidth - margin * 2;
   const maxHeight = pageHeight - margin * 2;
 
-  const targetWidth = Math.min(maxWidth, 148);
+  const targetWidth = Math.min(maxWidth, maxWidthMm);
   const targetHeight = (image.height * targetWidth) / image.width;
   const xOffset = (pageWidth - targetWidth) / 2;
 
@@ -113,5 +122,29 @@ export async function downloadBillPdf(element, bill) {
     }
   }
 
-  pdf.save(`${billFileBaseName(bill)}.pdf`);
+  pdf.save(`${sanitizeExportFileName(fileBaseName, 'document')}.pdf`);
+}
+
+export async function downloadBillPdf(element, bill) {
+  return downloadElementPdf(element, billFileBaseName(bill));
+}
+
+export function downloadCsvRows(filename, rows) {
+  if (!rows?.length) {
+    return;
+  }
+
+  const headers = Object.keys(rows[0]);
+  const escapeCell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  const csv = [
+    headers.join(','),
+    ...rows.map((row) => headers.map((header) => escapeCell(row[header])).join(',')),
+  ].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
 }

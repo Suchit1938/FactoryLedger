@@ -96,6 +96,16 @@ const billCompanySnapshotSchema = new mongoose.Schema(
       trim: true,
       default: 'Paper Tea Cup Bill',
     },
+    upiId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    bankDetails: {
+      type: String,
+      trim: true,
+      default: '',
+    },
   },
   { _id: false }
 );

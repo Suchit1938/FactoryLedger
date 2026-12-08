@@ -1,5 +1,9 @@
-const { Product, rateModes } = require('../models/Product');
+const mongoose = require('mongoose');
+const { Product } = require('../models/Product');
 const { StockMovement, movementReasons } = require('../models/StockMovement');
+const { recordAudit } = require('../services/auditService');
+const { computeProductInsights } = require('../services/inventoryValuationService');
+const { roundMoney } = require('../utils/controllerHelpers');
 const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const {
   normalizeSearch,
@@ -57,7 +61,74 @@ function escapeRegex(value) {
   return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function serializeProduct(product) {
+function normalizedLocationStocks(product) {
+  const entries = (product.locationStocks || [])
+    .filter((entry) => Number(entry.quantity || 0) > 0)
+    .map((entry) => ({
+      location: entry.location || 'Main Godown',
+      quantity: roundMoney(entry.quantity),
+    }));
+
+  if (entries.length === 0 && Number(product.currentStock || 0) > 0) {
+    return [{ location: 'Main Godown', quantity: roundMoney(product.currentStock) }];
+  }
+
+  return entries;
+}
+
+function applyLocationDelta(product, rawLocation, delta, { strictLocation = false } = {}) {
+  const location = validateText(rawLocation || 'Main Godown', 50, 'Location') || 'Main Godown';
+  const currentTotal = roundMoney(product.currentStock || 0);
+  let entries = normalizedLocationStocks(product);
+
+  if (delta > 0) {
+    const existing = entries.find((entry) => entry.location.toLowerCase() === location.toLowerCase());
+    if (existing) {
+      existing.quantity = roundMoney(existing.quantity + delta);
+    } else {
+      entries.push({ location, quantity: roundMoney(delta) });
+    }
+    product.locationStocks = entries;
+    return location;
+  }
+
+  if (delta < 0) {
+    let remainingToDeduct = roundMoney(Math.abs(delta));
+    if (entries.length === 0 && currentTotal > 0) {
+      entries = [{ location: 'Main Godown', quantity: currentTotal }];
+    }
+
+    const target = entries.find((entry) => entry.location.toLowerCase() === location.toLowerCase());
+    if (strictLocation && (!target || target.quantity < remainingToDeduct)) {
+      const error = new Error(
+        `${formatProductDisplayName(product)} has only ${target?.quantity || 0} cartons in ${location}`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (target) {
+      const deduct = Math.min(target.quantity, remainingToDeduct);
+      target.quantity = roundMoney(target.quantity - deduct);
+      remainingToDeduct = roundMoney(remainingToDeduct - deduct);
+    }
+
+    for (const entry of entries) {
+      if (remainingToDeduct <= 0) {
+        break;
+      }
+      const deduct = Math.min(entry.quantity, remainingToDeduct);
+      entry.quantity = roundMoney(entry.quantity - deduct);
+      remainingToDeduct = roundMoney(remainingToDeduct - deduct);
+    }
+
+    product.locationStocks = entries.filter((entry) => entry.quantity > 0);
+  }
+
+  return location;
+}
+
+function serializeProduct(product, insight = null) {
   const categoryLabel = toTitleCase(product.category);
   const displayName = formatProductDisplayName(product);
 
@@ -73,8 +144,16 @@ function serializeProduct(product) {
     rateMode: product.rateMode || 'piece',
     rate: product.rate,
     currentStock: product.currentStock,
+    locationStocks: normalizedLocationStocks(product),
     lowStockThreshold: product.lowStockThreshold,
     isLowStock: product.currentStock <= product.lowStockThreshold,
+    avgCostPerCarton: insight?.avgCostPerCarton ?? null,
+    stockValue: insight?.stockValue ?? null,
+    costSource: insight?.costSource ?? 'none',
+    lastSoldAt: insight?.lastSoldAt ?? null,
+    daysSinceLastSale: insight?.daysSinceLastSale ?? null,
+    idleDays: insight?.idleDays ?? null,
+    isSlowMoving: insight?.isSlowMoving ?? false,
     notes: product.notes,
     isActive: product.isActive,
     displayName,
@@ -98,6 +177,8 @@ function serializeMovement(movement) {
     partyName: movement.partyName || '',
     buyingRate: movement.buyingRate ?? null,
     buyingRateMode: movement.buyingRateMode || '',
+    location: movement.location || 'Main Godown',
+    toLocation: movement.toLocation || '',
     purchase: movement.purchase?.toString?.() || null,
     supplier: movement.supplier?.toString?.() || null,
     createdAt: movement.createdAt,
@@ -191,6 +272,8 @@ async function createMovement({
   partyName = '',
   buyingRate = null,
   buyingRateMode = '',
+  location = 'Main Godown',
+  toLocation = '',
   userId,
 }) {
   return StockMovement.create({
@@ -204,6 +287,8 @@ async function createMovement({
     partyName,
     buyingRate,
     buyingRateMode,
+    location,
+    toLocation,
     createdBy: userId,
   });
 }
@@ -234,7 +319,43 @@ async function listProducts(req, res, next) {
     }
 
     const products = await Product.find(query).sort({ category: 1, name: 1, variety: 1 });
-    res.json({ products: products.map(serializeProduct) });
+    const isOwner = (req.user?.role || 'owner') === 'owner';
+    const insightsMap = await computeProductInsights(products);
+
+    let totalStockValue = 0;
+    let costedProductsCount = 0;
+    let slowMovingCount = 0;
+
+    const serialized = products.map((product) => {
+      const insight = insightsMap.get(product._id.toString()) || {};
+      const safeInsight = isOwner
+        ? insight
+        : {
+            ...insight,
+            avgCostPerCarton: null,
+            stockValue: null,
+            costSource: 'none',
+          };
+
+      if (isOwner && insight.stockValue != null) {
+        totalStockValue = roundMoney(totalStockValue + insight.stockValue);
+        costedProductsCount += 1;
+      }
+      if (insight.isSlowMoving) {
+        slowMovingCount += 1;
+      }
+
+      return serializeProduct(product, safeInsight);
+    });
+
+    res.json({
+      products: serialized,
+      summary: {
+        totalStockValue: isOwner ? totalStockValue : null,
+        costedProductsCount: isOwner ? costedProductsCount : 0,
+        slowMovingCount,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -267,6 +388,11 @@ async function createProduct(req, res, next) {
     const payload = buildProductPayload(req.body, req.user._id);
     await ensureUniqueProduct(payload);
 
+    if (payload.currentStock > 0) {
+      const openingLocation = validateText(req.body.location || 'Main Godown', 50, 'Location') || 'Main Godown';
+      payload.locationStocks = [{ location: openingLocation, quantity: payload.currentStock }];
+    }
+
     const product = await Product.create(payload);
 
     if (product.currentStock > 0) {
@@ -278,9 +404,18 @@ async function createProduct(req, res, next) {
         newStock: product.currentStock,
         reason: 'adjustment',
         note: 'Opening stock',
+        location: payload.locationStocks?.[0]?.location || 'Main Godown',
         userId: req.user._id,
       });
     }
+
+    await recordAudit({
+      req,
+      action: 'product_created',
+      entityType: 'product',
+      entityId: product._id,
+      summary: `Created product ${formatProductDisplayName(product)} (rate ${product.rate})`,
+    });
 
     res.status(201).json({ product: serializeProduct(product) });
   } catch (error) {
@@ -311,6 +446,13 @@ async function updateProduct(req, res, next) {
     product.notes = payload.notes;
 
     await product.save();
+    await recordAudit({
+      req,
+      action: 'product_updated',
+      entityType: 'product',
+      entityId: product._id,
+      summary: `Updated product ${formatProductDisplayName(product)} (rate ${product.rate})`,
+    });
     res.json({ product: serializeProduct(product) });
   } catch (error) {
     next(error);
@@ -342,6 +484,7 @@ async function stockInProduct(req, res, next) {
 
     const previousStock = product.currentStock;
     const newStock = previousStock + quantity;
+    const location = applyLocationDelta(product, req.body.location, quantity);
     product.currentStock = newStock;
     await product.save();
 
@@ -356,6 +499,7 @@ async function stockInProduct(req, res, next) {
       partyName,
       buyingRate,
       buyingRateMode,
+      location,
       userId: req.user._id,
     });
 
@@ -404,6 +548,11 @@ async function adjustProductStock(req, res, next) {
       return res.status(400).json({ message: 'Stock adjustment cannot make stock negative' });
     }
 
+    const location = applyLocationDelta(
+      product,
+      req.body.location,
+      movementType === 'in' ? quantity : -quantity
+    );
     product.currentStock = newStock;
     await product.save();
 
@@ -418,7 +567,16 @@ async function adjustProductStock(req, res, next) {
       partyName,
       buyingRate,
       buyingRateMode,
+      location,
       userId: req.user._id,
+    });
+
+    await recordAudit({
+      req,
+      action: 'stock_adjusted',
+      entityType: 'product',
+      entityId: product._id,
+      summary: `Adjusted ${formatProductDisplayName(product)}: ${movementType === 'in' ? '+' : '-'}${quantity} (${previousStock} -> ${newStock})`,
     });
 
     res.json({
@@ -464,6 +622,7 @@ async function bulkStockInProducts(req, res, next) {
 
       const previousStock = product.currentStock;
       const newStock = previousStock + quantity;
+      const location = applyLocationDelta(product, item.location || req.body.location, quantity);
       product.currentStock = newStock;
       await product.save();
 
@@ -478,6 +637,7 @@ async function bulkStockInProducts(req, res, next) {
         partyName: validateText(item.partyName || partyName, 100, 'Party name'),
         buyingRate,
         buyingRateMode,
+        location,
         userId: req.user._id,
       });
 
@@ -493,6 +653,144 @@ async function bulkStockInProducts(req, res, next) {
   }
 }
 
+async function transferProductStock(req, res, next) {
+  try {
+    const product = await Product.findById(requireObjectId(req.params.id, 'Product id'));
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+    if (!product.isActive) {
+      return res.status(400).json({ message: 'Inactive products cannot be transferred' });
+    }
+
+    const fromLocation = validateText(req.body.fromLocation, 50, 'From location', { required: true });
+    const toLocation = validateText(req.body.toLocation, 50, 'To location', { required: true });
+    if (fromLocation.toLowerCase() === toLocation.toLowerCase()) {
+      return res.status(400).json({ message: 'From and To locations must be different' });
+    }
+
+    const quantity = parsePositiveNumber(req.body.quantity, 'Transfer quantity');
+
+    applyLocationDelta(product, fromLocation, -quantity, { strictLocation: true });
+    applyLocationDelta(product, toLocation, quantity);
+    await product.save();
+
+    const movement = await createMovement({
+      product,
+      type: 'transfer',
+      quantity,
+      previousStock: product.currentStock,
+      newStock: product.currentStock,
+      reason: 'transfer',
+      note: validateText(req.body.note, 500, 'Note') || `Moved ${fromLocation} -> ${toLocation}`,
+      location: fromLocation,
+      toLocation,
+      userId: req.user._id,
+    });
+
+    await recordAudit({
+      req,
+      action: 'stock_transferred',
+      entityType: 'product',
+      entityId: product._id,
+      summary: `Transferred ${quantity} ctns of ${formatProductDisplayName(product)} from ${fromLocation} to ${toLocation}`,
+    });
+
+    res.json({
+      product: serializeProduct(product),
+      movement: serializeMovement(movement),
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function physicalStockCount(req, res, next) {
+  const session = await mongoose.startSession();
+  try {
+    const rawItems = Array.isArray(req.body.items) ? req.body.items : [];
+    if (rawItems.length === 0) {
+      return res.status(400).json({ message: 'At least one counted product is required' });
+    }
+
+    const defaultReason = normalizeChoice(req.body.reason || 'adjustment');
+    if (!['adjustment', 'wastage'].includes(defaultReason)) {
+      return res.status(400).json({ message: 'Physical count reason must be adjustment or wastage' });
+    }
+    const defaultNote = validateText(req.body.note, 500, 'Note') || 'Physical warehouse count';
+    const location = validateText(req.body.location || 'Main Godown', 50, 'Location') || 'Main Godown';
+    const updated = [];
+
+    await session.withTransaction(async () => {
+      for (const row of rawItems) {
+        const productId = requireObjectId(row.product, 'Product id');
+        const countedStock = parseNonNegativeNumber(row.countedStock, 'Counted stock');
+        const product = await Product.findById(productId).session(session);
+        if (!product || !product.isActive) {
+          const error = new Error('Active product not found for physical stock count');
+          error.statusCode = 400;
+          throw error;
+        }
+
+        const previousStock = roundMoney(product.currentStock || 0);
+        const diff = roundMoney(countedStock - previousStock);
+        if (Math.abs(diff) < 1e-8) {
+          continue;
+        }
+
+        const rowReason = normalizeChoice(row.reason || defaultReason);
+        const reason = ['adjustment', 'wastage'].includes(rowReason) ? rowReason : defaultReason;
+        const rowNote = validateText(row.note, 500, 'Note') || defaultNote;
+
+        applyLocationDelta(product, row.location || location, diff);
+        product.currentStock = roundMoney(countedStock);
+        await product.save({ session });
+
+        await StockMovement.create(
+          [
+            {
+              product: product._id,
+              type: diff > 0 ? 'in' : 'out',
+              quantity: Math.abs(diff),
+              previousStock,
+              newStock: product.currentStock,
+              reason,
+              note: rowNote,
+              location: row.location || location,
+              createdBy: req.user._id,
+            },
+          ],
+          { session }
+        );
+
+        updated.push({
+          id: product._id.toString(),
+          displayName: formatProductDisplayName(product),
+          previousStock,
+          countedStock: product.currentStock,
+          variance: diff,
+        });
+      }
+    });
+
+    if (updated.length > 0) {
+      await recordAudit({
+        req,
+        action: 'physical_stock_count',
+        entityType: 'product',
+        summary: `Physical stock count updated ${updated.length} product(s)`,
+        details: { updated },
+      });
+    }
+
+    res.json({ updatedCount: updated.length, updated });
+  } catch (error) {
+    next(error);
+  } finally {
+    await session.endSession();
+  }
+}
+
 async function deactivateProduct(req, res, next) {
   try {
     const product = await Product.findById(requireObjectId(req.params.id, 'Product id'));
@@ -503,6 +801,13 @@ async function deactivateProduct(req, res, next) {
 
     product.isActive = false;
     await product.save();
+    await recordAudit({
+      req,
+      action: 'product_deactivated',
+      entityType: 'product',
+      entityId: product._id,
+      summary: `Deactivated product ${formatProductDisplayName(product)}`,
+    });
 
     res.json({ product: serializeProduct(product) });
   } catch (error) {
@@ -512,11 +817,14 @@ async function deactivateProduct(req, res, next) {
 
 module.exports = {
   adjustProductStock,
+  applyLocationDelta,
   bulkStockInProducts,
   createProduct,
   deactivateProduct,
   getProduct,
   listProducts,
+  physicalStockCount,
   stockInProduct,
+  transferProductStock,
   updateProduct,
 };

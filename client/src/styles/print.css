@@ -25,6 +25,7 @@
   .payment-form-panel,
   .payment-history-panel,
   .payment-receipt-actions,
+  .purchase-modal-actions,
   .print-hidden {
     display: none !important;
   }

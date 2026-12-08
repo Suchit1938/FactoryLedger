@@ -1,15 +1,16 @@
 const Bill = require('../models/Bill');
 const Customer = require('../models/Customer');
+const { Expense } = require('../models/Expense');
 const Payment = require('../models/Payment');
+const Purchase = require('../models/Purchase');
 const { Product } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
 const { Supplier } = require('../models/Supplier');
+const { categoryLabels, summarizeExpenses } = require('./expenseController');
+const { computeProductCostMap, computeProductInsights } = require('../services/inventoryValuationService');
 const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
+const { roundMoney } = require('../utils/controllerHelpers');
 const { badRequest } = require('../utils/validation');
-
-function roundMoney(value) {
-  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
-}
 
 function startOfDay(date) {
   const copy = new Date(date);
@@ -55,10 +56,6 @@ function parseDateRange(query) {
   return { from, to };
 }
 
-function productDisplayName(product) {
-  return formatProductDisplayName(product);
-}
-
 function serializeBill(bill) {
   return {
     id: bill._id.toString(),
@@ -90,9 +87,11 @@ function serializePayment(payment) {
 
 async function getDashboard(req, res, next) {
   try {
+    const isOwner = (req.user?.role || 'owner') === 'owner';
     const todayStart = startOfDay(new Date());
     const todayEnd = endOfDay(new Date());
     const trendStart = startOfDay(addDays(todayStart, -6));
+    const monthStart = new Date(todayStart.getFullYear(), todayStart.getMonth(), 1);
 
     const [
       todaySales,
@@ -107,9 +106,16 @@ async function getDashboard(req, res, next) {
       paymentMethodRows,
       topDueCustomers,
       totalSupplierPayable,
+      todayPurchases,
+      purchaseTrendRows,
+      recentPurchases,
+      activeCustomersCount,
+      activeProducts,
+      monthExpenseRows,
+      monthSalesRows,
     ] = await Promise.all([
       Bill.aggregate([
-        { $match: { createdAt: { $gte: todayStart, $lte: todayEnd } } },
+        { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
         { $group: { _id: null, total: { $sum: '$total' }, due: { $sum: '$dueAmount' } } },
       ]),
       Customer.aggregate([{ $group: { _id: null, total: { $sum: '$currentDue' } } }]),
@@ -120,7 +126,7 @@ async function getDashboard(req, res, next) {
       Bill.find({}).sort({ createdAt: -1 }).limit(6),
       Payment.find({ status: { $ne: 'reversed' } }).sort({ createdAt: -1 }).limit(6),
       Bill.aggregate([
-        { $match: { createdAt: { $gte: trendStart, $lte: todayEnd } } },
+        { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: trendStart, $lte: todayEnd } } },
         {
           $group: {
             _id: { $dateToString: { date: '$createdAt', format: '%Y-%m-%d' } },
@@ -158,15 +164,96 @@ async function getDashboard(req, res, next) {
         { $sort: { amount: -1 } },
       ]),
       Customer.find({ currentDue: { $gt: 0 } }).sort({ currentDue: -1 }).limit(6),
-      Supplier.aggregate([{ $group: { _id: null, total: { $sum: '$currentDue' } } }]),
+      isOwner ? Supplier.aggregate([{ $group: { _id: null, total: { $sum: '$currentDue' } } }]) : Promise.resolve([]),
+      isOwner
+        ? Purchase.aggregate([
+            { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: todayStart, $lte: todayEnd } } },
+            { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+      isOwner
+        ? Purchase.aggregate([
+            { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: trendStart, $lte: todayEnd } } },
+            {
+              $group: {
+                _id: { $dateToString: { date: '$createdAt', format: '%Y-%m-%d' } },
+                purchases: { $sum: '$total' },
+              },
+            },
+            { $sort: { _id: 1 } },
+          ])
+        : Promise.resolve([]),
+      isOwner ? Purchase.find({}).sort({ createdAt: -1 }).limit(6) : Promise.resolve([]),
+      Customer.countDocuments({ isActive: true }),
+      Product.find({ isActive: true }),
+      isOwner
+        ? Expense.find({ expenseDate: { $gte: monthStart, $lte: todayEnd } }).select('category amount method')
+        : Promise.resolve([]),
+      isOwner
+        ? Bill.aggregate([
+            { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: monthStart, $lte: todayEnd } } },
+            { $unwind: '$items' },
+            {
+              $group: {
+                _id: '$items.product',
+                quantity: { $sum: '$items.quantity' },
+                salesAmount: { $sum: '$items.lineTotal' },
+              },
+            },
+          ])
+        : Promise.resolve([]),
     ]);
+
+    const totalStockCartons = roundMoney(
+      activeProducts.reduce((sum, product) => sum + Number(product.currentStock || 0), 0)
+    );
+
+    let warehouseStockValue = 0;
+    let slowMovingCount = 0;
+    let monthExpenses = 0;
+    let monthWarehouseRent = 0;
+    let monthGrossProfit = 0;
+    let monthNetProfit = 0;
+
+    if (isOwner) {
+      const [insightsMap, costMap] = await Promise.all([
+        computeProductInsights(activeProducts),
+        computeProductCostMap(activeProducts, { upToDate: todayEnd }),
+      ]);
+
+      for (const product of activeProducts) {
+        const insight = insightsMap.get(product._id.toString());
+        if (insight?.stockValue != null) {
+          warehouseStockValue = roundMoney(warehouseStockValue + insight.stockValue);
+        }
+        if (insight?.isSlowMoving) {
+          slowMovingCount += 1;
+        }
+      }
+
+      const expenseSummary = summarizeExpenses(monthExpenseRows);
+      monthExpenses = expenseSummary.totalAmount;
+      monthWarehouseRent = expenseSummary.warehouseRentTotal;
+
+      for (const row of monthSalesRows) {
+        const costInfo = costMap.get(row._id?.toString?.());
+        if (costInfo?.avgCostPerCarton != null) {
+          const estCost = roundMoney(Number(row.quantity || 0) * costInfo.avgCostPerCarton);
+          monthGrossProfit = roundMoney(monthGrossProfit + roundMoney(row.salesAmount - estCost));
+        }
+      }
+
+      monthNetProfit = roundMoney(monthGrossProfit - monthExpenses);
+    }
     const trendByDate = new Map(salesTrendRows.map((row) => [row._id, row]));
     const paymentsByDate = new Map(paymentTrendRows.map((row) => [row._id, row]));
+    const purchasesByDate = new Map(purchaseTrendRows.map((row) => [row._id, row]));
     const salesTrend = Array.from({ length: 7 }, (_, index) => {
       const date = addDays(trendStart, index);
       const key = dateKey(date);
       const row = trendByDate.get(key);
       const paymentRow = paymentsByDate.get(key);
+      const purchaseRow = purchasesByDate.get(key);
 
       return {
         date: key,
@@ -174,6 +261,7 @@ async function getDashboard(req, res, next) {
         total: roundMoney(row?.total || 0),
         paid: roundMoney(paymentRow?.paid || 0),
         due: roundMoney(row?.due || 0),
+        purchases: roundMoney(purchaseRow?.purchases || 0),
         bills: row?.bills || 0,
         payments: paymentRow?.payments || 0,
       };
@@ -190,9 +278,20 @@ async function getDashboard(req, res, next) {
         todayPaid: todayTotals.paid,
         todayDue: todayTotals.due,
         todayPaymentCount: todayTotals.payments,
+        todayPurchases: roundMoney(todayPurchases[0]?.total || 0),
+        todayPurchaseCount: todayPurchases[0]?.count || 0,
         totalOutstanding: roundMoney(totalOutstanding[0]?.total || 0),
-        totalSupplierPayable: roundMoney(totalSupplierPayable[0]?.total || 0),
+        totalSupplierPayable: isOwner ? roundMoney(totalSupplierPayable[0]?.total || 0) : 0,
         lowStockCount,
+        activeCustomersCount,
+        activeProductsCount: activeProducts.length,
+        totalStockCartons,
+        warehouseStockValue,
+        slowMovingCount,
+        monthExpenses,
+        monthWarehouseRent,
+        monthGrossProfit,
+        monthNetProfit,
         recentBillCount: recentBills.length,
       },
       charts: {
@@ -213,16 +312,25 @@ async function getDashboard(req, res, next) {
         })),
         stockRisk: lowStockProducts.map((product) => ({
           id: product._id.toString(),
-          name: productDisplayName(product),
+          name: formatProductDisplayName(product),
           currentStock: product.currentStock,
           threshold: product.lowStockThreshold,
         })),
       },
       recentBills: recentBills.map(serializeBill),
       recentPayments: recentPayments.map(serializePayment),
+      recentPurchases: recentPurchases.map((purchase) => ({
+        id: purchase._id.toString(),
+        purchaseNumber: purchase.purchaseNumber,
+        supplierNameSnapshot: purchase.supplierNameSnapshot,
+        total: purchase.total,
+        dueAmount: purchase.dueAmount,
+        status: purchase.status,
+        createdAt: purchase.createdAt,
+      })),
       lowStockProducts: lowStockProducts.map((product) => ({
         id: product._id.toString(),
-        displayName: productDisplayName(product),
+        displayName: formatProductDisplayName(product),
         currentStock: product.currentStock,
         lowStockThreshold: product.lowStockThreshold,
         rate: product.rate,
@@ -282,7 +390,7 @@ async function getStockMovementsReport(req, res, next) {
 
     const rows = movements.map((movement) => ({
       id: movement._id.toString(),
-      productName: productDisplayName(movement.product),
+      productName: formatProductDisplayName(movement.product),
       type: movement.type,
       quantity: movement.quantity,
       previousStock: movement.previousStock,
@@ -308,7 +416,7 @@ async function getLowStockReport(_req, res, next) {
 
     const rows = products.map((product) => ({
       id: product._id.toString(),
-      displayName: productDisplayName(product),
+      displayName: formatProductDisplayName(product),
       category: product.category,
       variety: product.variety,
       packagingSize: product.packagingSize,
@@ -370,11 +478,206 @@ async function getProductSalesReport(req, res, next) {
   }
 }
 
+function serializePurchase(purchase) {
+  return {
+    id: purchase._id.toString(),
+    purchaseNumber: purchase.purchaseNumber,
+    supplierBillNumber: purchase.supplierBillNumber || '',
+    supplierNameSnapshot: purchase.supplierNameSnapshot,
+    supplierPhoneSnapshot: purchase.supplierPhoneSnapshot || '',
+    total: purchase.total,
+    paidAmount: purchase.paidAmount,
+    dueAmount: purchase.dueAmount,
+    status: purchase.status,
+    createdAt: purchase.createdAt,
+  };
+}
+
+async function getPurchasesReport(req, res, next) {
+  try {
+    const { from, to } = parseDateRange(req.query);
+    const purchases = await Purchase.find({ createdAt: { $gte: from, $lte: to } }).sort({ createdAt: -1 });
+    const totals = purchases.reduce(
+      (summary, purchase) => {
+        const isCancelled = purchase.status === 'cancelled';
+        return {
+          purchases: summary.purchases + 1,
+          activePurchases: summary.activePurchases + (isCancelled ? 0 : 1),
+          total: roundMoney(summary.total + (isCancelled ? 0 : purchase.total)),
+          paid: roundMoney(summary.paid + (isCancelled ? 0 : purchase.paidAmount)),
+          due: roundMoney(summary.due + (isCancelled ? 0 : purchase.dueAmount)),
+        };
+      },
+      { purchases: 0, activePurchases: 0, total: 0, paid: 0, due: 0 }
+    );
+
+    res.json({ from, to, totals, rows: purchases.map(serializePurchase) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getSupplierDuesReport(_req, res, next) {
+  try {
+    const suppliers = await Supplier.find({ currentDue: { $gt: 0 } }).sort({ currentDue: -1, name: 1 });
+    const rows = suppliers.map((supplier) => ({
+      id: supplier._id.toString(),
+      name: supplier.name,
+      phone: supplier.phone || '',
+      openingDue: supplier.openingDue,
+      currentDue: supplier.currentDue,
+      isActive: supplier.isActive,
+    }));
+    const totalDue = rows.reduce((sum, supplier) => roundMoney(sum + supplier.currentDue), 0);
+
+    res.json({ totals: { suppliers: rows.length, totalDue }, rows });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getProfitReport(req, res, next) {
+  try {
+    const { from, to } = parseDateRange(req.query);
+    const [salesRows, expensesInRange] = await Promise.all([
+      Bill.aggregate([
+        { $match: { status: { $ne: 'cancelled' }, createdAt: { $gte: from, $lte: to } } },
+        { $unwind: '$items' },
+        {
+          $group: {
+            _id: '$items.product',
+            productName: { $last: '$items.productNameSnapshot' },
+            quantity: { $sum: '$items.quantity' },
+            salesAmount: { $sum: '$items.lineTotal' },
+            bills: { $addToSet: '$_id' },
+          },
+        },
+        { $sort: { salesAmount: -1, quantity: -1 } },
+      ]),
+      Expense.find({ expenseDate: { $gte: from, $lte: to } }).sort({ expenseDate: -1 }),
+    ]);
+
+    const productIds = salesRows.map((row) => row._id).filter(Boolean);
+    const products = productIds.length
+      ? await Product.find({ _id: { $in: productIds } }).select('packagingSize packetCountPerCarton')
+      : [];
+    const costMap = await computeProductCostMap(products, { upToDate: to });
+
+    const rows = salesRows.map((row) => {
+      const productId = row._id.toString();
+      const quantity = roundMoney(row.quantity);
+      const salesAmount = roundMoney(row.salesAmount);
+      const costInfo = costMap.get(productId) || { avgCostPerCarton: null, costSource: 'none' };
+      const { avgCostPerCarton, costSource } = costInfo;
+
+      const estimatedCost = avgCostPerCarton != null ? roundMoney(quantity * avgCostPerCarton) : null;
+      const grossProfit = estimatedCost != null ? roundMoney(salesAmount - estimatedCost) : null;
+      const marginPercent =
+        grossProfit != null && salesAmount > 0 ? roundMoney((grossProfit / salesAmount) * 100) : null;
+
+      return {
+        product: productId,
+        productName: row.productName,
+        quantity,
+        salesAmount,
+        avgCostPerCarton,
+        estimatedCost,
+        grossProfit,
+        marginPercent,
+        costSource,
+        billCount: row.bills.length,
+      };
+    });
+
+    const totals = rows.reduce(
+      (summary, row) => {
+        const hasCost = row.estimatedCost != null;
+        return {
+          products: summary.products + 1,
+          quantity: roundMoney(summary.quantity + row.quantity),
+          salesAmount: roundMoney(summary.salesAmount + row.salesAmount),
+          costedSalesAmount: roundMoney(summary.costedSalesAmount + (hasCost ? row.salesAmount : 0)),
+          estimatedCost: roundMoney(summary.estimatedCost + (hasCost ? row.estimatedCost : 0)),
+          productsWithoutCost: summary.productsWithoutCost + (hasCost ? 0 : 1),
+        };
+      },
+      {
+        products: 0,
+        quantity: 0,
+        salesAmount: 0,
+        costedSalesAmount: 0,
+        estimatedCost: 0,
+        productsWithoutCost: 0,
+      }
+    );
+
+    const grossProfit = roundMoney(totals.costedSalesAmount - totals.estimatedCost);
+    const marginPercent =
+      totals.costedSalesAmount > 0 ? roundMoney((grossProfit / totals.costedSalesAmount) * 100) : 0;
+    const expenseSummary = summarizeExpenses(expensesInRange);
+    const warehouseRent = expenseSummary.warehouseRentTotal;
+    const otherExpenses = expenseSummary.otherExpensesTotal;
+    const totalExpenses = expenseSummary.totalAmount;
+    const netProfit = roundMoney(grossProfit - totalExpenses);
+    const netMarginPercent =
+      totals.costedSalesAmount > 0 ? roundMoney((netProfit / totals.costedSalesAmount) * 100) : 0;
+
+    res.json({
+      from,
+      to,
+      totals: {
+        ...totals,
+        grossProfit,
+        marginPercent,
+        warehouseRent,
+        otherExpenses,
+        totalExpenses,
+        netProfit,
+        netMarginPercent,
+      },
+      expenseBreakdown: expenseSummary.byCategory,
+      rows,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function getExpensesReport(req, res, next) {
+  try {
+    const { from, to } = parseDateRange(req.query);
+    const expenses = await Expense.find({ expenseDate: { $gte: from, $lte: to } }).sort({
+      expenseDate: -1,
+      createdAt: -1,
+    });
+    const summary = summarizeExpenses(expenses);
+    const rows = expenses.map((expense) => ({
+      id: expense._id.toString(),
+      title: expense.title,
+      category: expense.category,
+      categoryLabel: categoryLabels[expense.category] || 'Other',
+      amount: expense.amount,
+      method: expense.method,
+      expenseDate: expense.expenseDate,
+      rentMonth: expense.rentMonth || '',
+      note: expense.note || '',
+    }));
+
+    res.json({ from, to, totals: summary, rows });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getCustomerDuesReport,
   getDashboard,
+  getExpensesReport,
   getLowStockReport,
   getProductSalesReport,
+  getProfitReport,
+  getPurchasesReport,
   getSalesReport,
   getStockMovementsReport,
+  getSupplierDuesReport,
 };

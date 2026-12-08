@@ -157,6 +157,16 @@
   padding: 10px 12px;
 }
 
+.form-warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius-sm);
+  color: var(--warning);
+  font-weight: 700;
+  margin: 0;
+  padding: 10px 12px;
+}
+
 .field-error {
   color: var(--danger);
   display: block;
@@ -206,6 +216,44 @@ textarea.input-invalid {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+
+.sidebar-top-bar {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.sidebar-mobile-controls {
+  display: none;
+  gap: 8px;
+}
+
+.mobile-menu-btn {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-sm);
+  color: white;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 800;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 11px;
+}
+
+.mobile-menu-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.sidebar-drawer {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
 }
 
 .brand {
@@ -406,6 +454,18 @@ textarea.input-invalid {
   background: var(--primary-dark);
 }
 
+.hero-actions a.hero-action-secondary {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.hero-actions a.hero-action-secondary:hover {
+  background: var(--bg);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 .command-actions a {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -420,6 +480,29 @@ textarea.input-invalid {
 .command-actions a.danger-link {
   border-color: rgba(199, 53, 53, 0.28);
   color: var(--danger);
+}
+
+.command-actions select {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-weight: 700;
+  min-height: 40px;
+  padding: 0 12px;
+}
+
+.command-actions button {
+  background: var(--primary);
+  border-radius: var(--radius-sm);
+  color: white;
+  font-weight: 800;
+  min-height: 40px;
+  padding: 0 14px;
+}
+
+.command-actions button:hover {
+  background: var(--primary-dark);
 }
 
 .page-header button,

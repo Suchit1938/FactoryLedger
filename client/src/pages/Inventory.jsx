@@ -1,18 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArchiveX, PackagePlus, Pencil, SlidersHorizontal } from 'lucide-react';
-import { productApi } from '../services/api';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ArchiveX,
+  ArrowLeftRight,
+  ClipboardCheck,
+  PackagePlus,
+  Pencil,
+  ShoppingCart,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { useOptionalAuth } from '../auth/AuthContext';
+import { productApi, settingsApi } from '../services/api';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import { InsightBarChart } from '../components/InsightCharts.jsx';
 import ProductDetailWindow from '../components/ProductDetailWindow.jsx';
 import ProductForm from '../components/ProductForm.jsx';
 import StockInForm from '../components/StockInForm.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
+import useEscapeKey from '../hooks/useEscapeKey.js';
 import {
   formatVarietyLabel,
-  productCategoryOptions,
   toTitleCase,
 } from '../utils/productHelpers.js';
-import { formatMoney as formatNumber, formatRate as formatBaseRate } from '../utils/formatters.js';
+import { formatMoney as formatNumber, formatRate as formatBaseRate, roundMoney } from '../utils/formatters.js';
 
 const formatRate = (value) => formatBaseRate(value, 4);
 
@@ -28,13 +39,38 @@ function stockRatio(product) {
 }
 
 function Inventory() {
+  const { user } = useOptionalAuth() || {};
+  const isOwner = (user?.role || 'owner') === 'owner';
+  const navigate = useNavigate();
   const toast = useToast();
   const [products, setProducts] = useState([]);
+  const [summary, setSummary] = useState({
+    totalStockValue: 0,
+    costedProductsCount: 0,
+    slowMovingCount: 0,
+  });
+  const [warehouseLocations, setWarehouseLocations] = useState(['Main Godown']);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('active');
   const [category, setCategory] = useState('all');
+  const [alertFilter, setAlertFilter] = useState('all');
+  const [chartMetric, setChartMetric] = useState('cartons');
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
   const [isStockFormOpen, setIsStockFormOpen] = useState(false);
+  const [isPhysicalCountOpen, setIsPhysicalCountOpen] = useState(false);
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
+  const [countValues, setCountValues] = useState({});
+  const [countReason, setCountReason] = useState('adjustment');
+  const [countNote, setCountNote] = useState('');
+  const [isSavingCount, setIsSavingCount] = useState(false);
+  const [transferForm, setTransferForm] = useState({
+    product: '',
+    fromLocation: 'Main Godown',
+    toLocation: '',
+    quantity: '',
+    note: '',
+  });
+  const [isSavingTransfer, setIsSavingTransfer] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [stockProduct, setStockProduct] = useState(null);
   const [deactivateProduct, setDeactivateProduct] = useState(null);
@@ -44,10 +80,14 @@ function Inventory() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const lowStockCount = useMemo(
-    () => products.filter((product) => product.isLowStock && product.isActive).length,
+  useEscapeKey(() => setIsPhysicalCountOpen(false), isPhysicalCountOpen);
+  useEscapeKey(() => setIsTransferOpen(false), isTransferOpen);
+
+  const lowStockProducts = useMemo(
+    () => products.filter((product) => product.isLowStock && product.isActive),
     [products]
   );
+  const lowStockCount = lowStockProducts.length;
   const totalStockCartons = useMemo(
     () => products.reduce((total, product) => total + Number(product.currentStock || 0), 0),
     [products]
@@ -60,10 +100,28 @@ function Inventory() {
     () => Array.from(new Set(products.map((product) => product.category).filter(Boolean))).sort(),
     [products]
   );
-  const varietyOptions = useMemo(
-    () => Array.from(new Set(products.map((product) => product.variety).filter(Boolean))).sort(),
-    [products]
-  );
+  const visibleProducts = useMemo(() => {
+    if (alertFilter === 'low') {
+      return products.filter((product) => product.isLowStock);
+    }
+    if (alertFilter === 'slow') {
+      return products.filter((product) => product.isSlowMoving);
+    }
+    return products;
+  }, [alertFilter, products]);
+
+  const categoryChartData = useMemo(() => {
+    const map = new Map();
+    for (const product of visibleProducts) {
+      const label = toTitleCase(product.category || 'Other');
+      const existing = map.get(label) || { label, cartons: 0, stockValue: 0, count: 0 };
+      existing.cartons = roundMoney(existing.cartons + Number(product.currentStock || 0));
+      existing.stockValue = roundMoney(existing.stockValue + Number(product.stockValue || 0));
+      existing.count += 1;
+      map.set(label, existing);
+    }
+    return Array.from(map.values()).sort((a, b) => b.cartons - a.cartons);
+  }, [visibleProducts]);
 
   async function loadProducts() {
     setIsLoading(true);
@@ -76,6 +134,13 @@ function Inventory() {
       }
       const response = await productApi.list(params);
       setProducts(response.products);
+      setSummary(
+        response.summary || {
+          totalStockValue: 0,
+          costedProductsCount: 0,
+          slowMovingCount: 0,
+        }
+      );
     } catch (apiError) {
       const message = apiError.response?.data?.message || 'Unable to load products';
       setError(message);
@@ -89,6 +154,21 @@ function Inventory() {
     const timer = window.setTimeout(loadProducts, 250);
     return () => window.clearTimeout(timer);
   }, [search, status, category]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve(settingsApi.get())
+      .then((response) => {
+        const locations = response?.settings?.warehouseLocations;
+        if (active && Array.isArray(locations) && locations.length > 0) {
+          setWarehouseLocations(locations);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function openAddForm() {
     setEditingProduct(null);
@@ -146,22 +226,154 @@ function Inventory() {
     }
   }
 
+  function openPhysicalCount() {
+    const activeItems = products.filter((product) => product.isActive);
+    const initialCounts = {};
+    for (const product of activeItems) {
+      initialCounts[product.id] = String(product.currentStock ?? 0);
+    }
+    setCountValues(initialCounts);
+    setCountReason('adjustment');
+    setCountNote('');
+    setIsPhysicalCountOpen(true);
+  }
+
+  async function handleSubmitPhysicalCount(event) {
+    event.preventDefault();
+    if (isSavingCount) {
+      return;
+    }
+
+    const activeItems = products.filter((product) => product.isActive);
+    const changedItems = activeItems
+      .map((product) => {
+        const raw = countValues[product.id];
+        if (raw === undefined || raw === '') {
+          return null;
+        }
+        const counted = Number(raw);
+        if (!Number.isFinite(counted) || counted < 0) {
+          return { invalid: true, name: product.displayName };
+        }
+        if (Math.abs(counted - Number(product.currentStock || 0)) < 1e-8) {
+          return null;
+        }
+        return { product: product.id, countedStock: counted };
+      })
+      .filter(Boolean);
+
+    const invalid = changedItems.find((item) => item.invalid);
+    if (invalid) {
+      toast.warning(`Enter a valid non-negative count for ${invalid.name}.`);
+      return;
+    }
+
+    if (changedItems.length === 0) {
+      toast.info('No stock counts changed.');
+      setIsPhysicalCountOpen(false);
+      return;
+    }
+
+    setIsSavingCount(true);
+    try {
+      const response = await productApi.physicalCount({
+        items: changedItems,
+        reason: countReason,
+        note: countNote || 'Physical warehouse count',
+      });
+      toast.success(`Updated ${response.updatedCount || changedItems.length} product count(s).`);
+      setIsPhysicalCountOpen(false);
+      await loadProducts();
+    } catch (apiError) {
+      toast.error(apiError.response?.data?.message || 'Unable to save physical stock count');
+    } finally {
+      setIsSavingCount(false);
+    }
+  }
+
+  function openTransferModal() {
+    const activeItems = products.filter((product) => product.isActive && Number(product.currentStock || 0) > 0);
+    const first = activeItems[0];
+    setTransferForm({
+      product: first?.id || '',
+      fromLocation: warehouseLocations[0] || 'Main Godown',
+      toLocation: warehouseLocations[1] || '',
+      quantity: '',
+      note: '',
+    });
+    setIsTransferOpen(true);
+  }
+
+  async function handleSubmitTransfer(event) {
+    event.preventDefault();
+    if (!transferForm.product || !transferForm.fromLocation || !transferForm.toLocation || !transferForm.quantity) {
+      toast.warning('Select product, locations, and quantity to transfer.');
+      return;
+    }
+    if (isSavingTransfer) {
+      return;
+    }
+
+    setIsSavingTransfer(true);
+    try {
+      await productApi.transfer(transferForm.product, {
+        fromLocation: transferForm.fromLocation,
+        toLocation: transferForm.toLocation,
+        quantity: Number(transferForm.quantity),
+        note: transferForm.note,
+      });
+      toast.success('Stock transferred between locations.');
+      setIsTransferOpen(false);
+      await loadProducts();
+    } catch (apiError) {
+      toast.error(apiError.response?.data?.message || 'Unable to transfer stock');
+    } finally {
+      setIsSavingTransfer(false);
+    }
+  }
+
   return (
     <section className="page">
       <header className="page-header">
         <div>
           <span>Stock / Inventory</span>
-          <h1>Products</h1>
+          <h1>Warehouse Stock</h1>
         </div>
         <div className="quick-actions">
-          <Link className="btn-link secondary-button btn-with-icon" to="/new-purchase">
-            <PackagePlus size={16} aria-hidden="true" />
-            New purchase
-          </Link>
-          <button className="btn-with-icon" type="button" onClick={openAddForm}>
-            <PackagePlus size={16} aria-hidden="true" />
-            Add product
+          <button className="secondary-button btn-with-icon" type="button" onClick={openPhysicalCount}>
+            <ClipboardCheck size={16} aria-hidden="true" />
+            Physical Count
           </button>
+          {warehouseLocations.length > 1 ? (
+            <button className="secondary-button btn-with-icon" type="button" onClick={openTransferModal}>
+              <ArrowLeftRight size={16} aria-hidden="true" />
+              Transfer
+            </button>
+          ) : null}
+          {isOwner && lowStockCount > 0 ? (
+            <button
+              className="secondary-button btn-with-icon"
+              type="button"
+              onClick={() =>
+                navigate(`/new-purchase?reorder=${lowStockProducts.map((item) => item.id).join(',')}`)
+              }
+            >
+              <ShoppingCart size={16} aria-hidden="true" />
+              Reorder Low Stock ({lowStockCount})
+            </button>
+          ) : null}
+          {isOwner ? (
+            <>
+              <Link className="btn-link secondary-button btn-with-icon" to="/new-purchase">
+                <PackagePlus size={16} aria-hidden="true" />
+                New purchase
+              </Link>
+              <button className="btn-with-icon" type="button" onClick={openAddForm}>
+                <PackagePlus size={16} aria-hidden="true" />
+                Add product
+              </button>
+            </>
+          ) : null}
         </div>
       </header>
 
@@ -178,9 +390,17 @@ function Inventory() {
           <span>Stock cartons</span>
           <strong>{formatNumber(totalStockCartons)}</strong>
         </article>
+        {isOwner ? (
+          <article className="metric-card">
+            <span>Warehouse stock value</span>
+            <strong>{formatNumber(summary.totalStockValue)}</strong>
+          </article>
+        ) : null}
         <article className="metric-card">
-          <span>Cup sizes</span>
-          <strong>{varietyOptions.length}</strong>
+          <span>Slow-moving (30d+)</span>
+          <strong className={summary.slowMovingCount > 0 ? 'amount-due' : ''}>
+            {summary.slowMovingCount || 0}
+          </strong>
         </article>
       </div>
 
@@ -214,33 +434,87 @@ function Inventory() {
             <option value="all">All</option>
           </select>
         </label>
+
+        <label>
+          Alert View
+          <select onChange={(event) => setAlertFilter(event.target.value)} value={alertFilter}>
+            <option value="all">All products</option>
+            <option value="low">Low stock only</option>
+            <option value="slow">Slow-moving (30d+)</option>
+          </select>
+        </label>
       </section>
 
       {error ? <p className="form-error">{error}</p> : null}
+
+      {!isLoading && categoryChartData.length > 0 ? (
+        <section className="workspace-panel chart-panel">
+          <div className="table-header-row">
+            <div>
+              <h2>Stock by Category</h2>
+              <p className="table-subtext">
+                {chartMetric === 'value'
+                  ? 'Estimated warehouse stock value per category'
+                  : 'Available cartons per product category'}
+              </p>
+            </div>
+            {isOwner ? (
+              <div className="slip-mode-toggle" role="group" aria-label="Inventory chart metric">
+                <button
+                  className={chartMetric === 'cartons' ? 'slip-mode-btn active' : 'slip-mode-btn'}
+                  type="button"
+                  onClick={() => setChartMetric('cartons')}
+                >
+                  Cartons
+                </button>
+                <button
+                  className={chartMetric === 'value' ? 'slip-mode-btn active' : 'slip-mode-btn'}
+                  type="button"
+                  onClick={() => setChartMetric('value')}
+                >
+                  Stock Value
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <InsightBarChart
+            data={categoryChartData}
+            series={[
+              chartMetric === 'value' && isOwner
+                ? { dataKey: 'stockValue', name: 'Stock Value', color: 'var(--success)' }
+                : { dataKey: 'cartons', name: 'Cartons', color: 'var(--primary)' },
+            ]}
+            isCurrency={chartMetric === 'value' && isOwner}
+            heightClass="chart-box-small"
+          />
+        </section>
+      ) : null}
 
       <div className="inventory-workspace">
         <section className="workspace-panel customer-list-panel">
           <div className="table-header-row">
             <div>
               <h2>Products</h2>
-              <p className="table-subtext">Scan category, size, base rate, and stock condition from one row.</p>
+              <p className="table-subtext">Scan category, size, base rate, stock value, and warehouse condition from one row.</p>
             </div>
-            <span>{products.length} shown</span>
+            <span>{visibleProducts.length} shown</span>
           </div>
 
           {isLoading ? (
             <p className="empty-copy">Loading products...</p>
-          ) : products.length === 0 ? (
+          ) : visibleProducts.length === 0 ? (
             <div className="empty-state">
-              <strong>{search ? 'No matching products' : 'No products yet'}</strong>
+              <strong>{search || alertFilter !== 'all' ? 'No matching products' : 'No products yet'}</strong>
               <p>
-                {search
-                  ? 'Add this product if it is new, or try a different name, size, or category.'
+                {search || alertFilter !== 'all'
+                  ? 'Try another search term or switch the alert filter back to All products.'
                   : 'Add paper cup or plastic products with their category, optional size, and base rate.'}
               </p>
-              <button type="button" onClick={openAddForm}>
-                Add Product
-              </button>
+              {isOwner ? (
+                <button type="button" onClick={openAddForm}>
+                  Add Product
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="table-shell inventory-table-shell">
@@ -251,12 +525,13 @@ function Inventory() {
                     <th>Category &amp; Size</th>
                     <th>Base Rate (per piece)</th>
                     <th>Stock</th>
+                    {isOwner ? <th>Stock Value</th> : null}
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((product) => (
+                  {visibleProducts.map((product) => (
                     <tr key={product.id}>
                       <td data-label="Product">
                         <div className="product-title-cell">
@@ -287,34 +562,74 @@ function Inventory() {
                           <div className="stock-bar" aria-hidden="true">
                             <span style={{ width: `${stockRatio(product)}%` }} />
                           </div>
+                          {product.locationStocks?.length > 1 ||
+                          (product.locationStocks?.[0]?.location &&
+                            product.locationStocks[0].location !== 'Main Godown') ? (
+                            <p className="table-subtext">
+                              {product.locationStocks
+                                .map((entry) => `${entry.location}: ${entry.quantity}`)
+                                .join(' · ')}
+                            </p>
+                          ) : null}
                         </div>
                       </td>
+                      {isOwner ? (
+                        <td data-label="Stock Value">
+                          {product.stockValue != null ? (
+                            <div>
+                              <strong>{formatNumber(product.stockValue)}</strong>
+                              <p className="table-subtext">Avg {formatNumber(product.avgCostPerCarton)}/ctn</p>
+                            </div>
+                          ) : (
+                            <span className="table-subtext">No purchase cost</span>
+                          )}
+                        </td>
+                      ) : null}
                       <td data-label="Status">
-                        <span className={product.isLowStock ? 'status-pill warning' : 'status-pill success'}>
-                          {product.isLowStock ? 'Low Stock' : 'In Stock'}
-                        </span>
+                        <div className="row-actions">
+                          <span className={product.isLowStock ? 'status-pill warning' : 'status-pill success'}>
+                            {product.isLowStock ? 'Low Stock' : 'In Stock'}
+                          </span>
+                          {product.isSlowMoving ? (
+                            <span className="status-pill muted" title="No sale for 30+ days">
+                              Slow ({product.idleDays}d)
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                       <td data-label="Actions">
                         <div className="row-actions">
+                          {isOwner && product.isLowStock && product.isActive ? (
+                            <Link
+                              className="action-icon-btn secondary-button"
+                              to={`/new-purchase?reorder=${product.id}`}
+                              aria-label={`Reorder ${product.displayName}`}
+                              title="Reorder from supplier"
+                            >
+                              <ShoppingCart size={15} aria-hidden="true" />
+                            </Link>
+                          ) : null}
                           <button
                             className="action-icon-btn"
                             type="button"
                             onClick={() => openStockForm(product)}
                             aria-label="Adjust"
-                            title="Adjust stock"
+                            title="Adjust / stock in"
                           >
                             <SlidersHorizontal size={15} aria-hidden="true" />
                           </button>
-                          <button
-                            className="action-icon-btn secondary-button"
-                            type="button"
-                            onClick={() => openEditForm(product)}
-                            aria-label="Edit"
-                            title="Edit product"
-                          >
-                            <Pencil size={15} aria-hidden="true" />
-                          </button>
-                          {product.isActive ? (
+                          {isOwner ? (
+                            <button
+                              className="action-icon-btn secondary-button"
+                              type="button"
+                              onClick={() => openEditForm(product)}
+                              aria-label="Edit"
+                              title="Edit product"
+                            >
+                              <Pencil size={15} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                          {isOwner && product.isActive ? (
                             <button
                               className="action-icon-btn danger-button"
                               type="button"
@@ -335,6 +650,229 @@ function Inventory() {
           )}
         </section>
       </div>
+
+      {isPhysicalCountOpen ? (
+        <div className="modal-backdrop">
+          <div className="customer-detail-modal">
+            <section className="workspace-panel detail-panel">
+              <div className="detail-header">
+                <div>
+                  <span className="detail-eyebrow">Godown Audit</span>
+                  <h2>Physical Stock Count</h2>
+                  <p>Enter actual counted cartons in the warehouse. Changed counts will update stock automatically.</p>
+                </div>
+                <button
+                  className="icon-button"
+                  type="button"
+                  onClick={() => setIsPhysicalCountOpen(false)}
+                  aria-label="Close physical count"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmitPhysicalCount}>
+                <div className="inline-filter-grid" style={{ marginBottom: '14px' }}>
+                  <label>
+                    Variance Reason
+                    <select value={countReason} onChange={(event) => setCountReason(event.target.value)}>
+                      <option value="adjustment">Stock Adjustment / Count Difference</option>
+                      <option value="wastage">Damaged / Wastage</option>
+                    </select>
+                  </label>
+                  <label>
+                    Audit Note
+                    <input
+                      maxLength="300"
+                      placeholder="e.g. Monthly godown check"
+                      value={countNote}
+                      onChange={(event) => setCountNote(event.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="table-shell" style={{ maxHeight: '380px', overflowY: 'auto' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Product</th>
+                        <th>System Stock</th>
+                        <th>Counted Cartons</th>
+                        <th>Variance</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {products
+                        .filter((product) => product.isActive)
+                        .map((product) => {
+                          const counted = Number(countValues[product.id] ?? product.currentStock ?? 0);
+                          const diff = roundMoney(counted - Number(product.currentStock || 0));
+                          return (
+                            <tr key={product.id}>
+                              <td data-label="Product"><strong>{product.displayName}</strong></td>
+                              <td data-label="System Stock">{formatNumber(product.currentStock)}</td>
+                              <td data-label="Counted Cartons">
+                                <input
+                                  min="0"
+                                  step="0.01"
+                                  style={{ width: '110px' }}
+                                  type="number"
+                                  value={countValues[product.id] ?? ''}
+                                  onChange={(event) =>
+                                    setCountValues((current) => ({
+                                      ...current,
+                                      [product.id]: event.target.value,
+                                    }))
+                                  }
+                                />
+                              </td>
+                              <td data-label="Variance">
+                                <span
+                                  className={
+                                    diff === 0
+                                      ? 'table-subtext'
+                                      : diff < 0
+                                        ? 'amount-due'
+                                        : 'status-pill success'
+                                  }
+                                >
+                                  {diff > 0 ? `+${diff}` : diff}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="form-actions" style={{ marginTop: '16px' }}>
+                  <button
+                    className="secondary-button"
+                    type="button"
+                    onClick={() => setIsPhysicalCountOpen(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button className="btn-with-icon" disabled={isSavingCount} type="submit">
+                    <ClipboardCheck size={16} aria-hidden="true" />
+                    {isSavingCount ? 'Saving counts...' : 'Apply Stock Counts'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
+      ) : null}
+
+      {isTransferOpen ? (
+        <div className="modal-backdrop">
+          <div className="customer-detail-modal">
+            <section className="workspace-panel detail-panel">
+              <div className="detail-header">
+                <div>
+                  <span className="detail-eyebrow">Multi-Godown</span>
+                  <h2>Transfer Stock Between Locations</h2>
+                  <p>Move cartons internally without changing total warehouse stock.</p>
+                </div>
+                <button
+                  className="icon-button"
+                  type="button"
+                  onClick={() => setIsTransferOpen(false)}
+                  aria-label="Close transfer"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <form className="customer-form" onSubmit={handleSubmitTransfer}>
+                <label className="field-wide">
+                  Product
+                  <select
+                    required
+                    value={transferForm.product}
+                    onChange={(event) => setTransferForm((c) => ({ ...c, product: event.target.value }))}
+                  >
+                    <option value="">Select product</option>
+                    {products
+                      .filter((p) => p.isActive && Number(p.currentStock || 0) > 0)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.displayName} (Total: {p.currentStock})
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <label>
+                  From Godown
+                  <select
+                    required
+                    value={transferForm.fromLocation}
+                    onChange={(event) => setTransferForm((c) => ({ ...c, fromLocation: event.target.value }))}
+                  >
+                    {warehouseLocations.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  To Godown
+                  <select
+                    required
+                    value={transferForm.toLocation}
+                    onChange={(event) => setTransferForm((c) => ({ ...c, toLocation: event.target.value }))}
+                  >
+                    <option value="">Select destination</option>
+                    {warehouseLocations
+                      .filter((loc) => loc !== transferForm.fromLocation)
+                      .map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <label>
+                  Cartons to Move
+                  <input
+                    min="0.01"
+                    required
+                    step="0.01"
+                    type="number"
+                    value={transferForm.quantity}
+                    onChange={(event) => setTransferForm((c) => ({ ...c, quantity: event.target.value }))}
+                  />
+                </label>
+
+                <label>
+                  Note
+                  <input
+                    maxLength="200"
+                    placeholder="Optional transfer note"
+                    value={transferForm.note}
+                    onChange={(event) => setTransferForm((c) => ({ ...c, note: event.target.value }))}
+                  />
+                </label>
+
+                <div className="form-actions field-wide">
+                  <button className="secondary-button" type="button" onClick={() => setIsTransferOpen(false)}>
+                    Cancel
+                  </button>
+                  <button className="btn-with-icon" disabled={isSavingTransfer} type="submit">
+                    <ArrowLeftRight size={16} aria-hidden="true" />
+                    {isSavingTransfer ? 'Transferring...' : 'Transfer Stock'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
+      ) : null}
 
       {isProductFormOpen ? (
         <div className="modal-backdrop">

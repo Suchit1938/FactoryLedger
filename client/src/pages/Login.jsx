@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { FieldError, fieldProps } from '../components/FieldError.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
@@ -33,6 +34,7 @@ function Login() {
   const [touched, setTouched] = useState({});
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const redirectTo = location.state?.from?.pathname || '/dashboard';
   const fieldErrors = {
@@ -117,20 +119,32 @@ function Login() {
             <FieldError id="login-email-error" message={touched.email ? fieldErrors.email : ''} />
           </label>
 
-          <label>
-            Password
-            <input
-              autoComplete="current-password"
-              name="password"
-              onBlur={touchField}
-              onChange={updateField}
-              required
-              type="password"
-              value={form.password}
-              {...fieldProps(touched.password ? fieldErrors.password : '', 'login-password-error')}
-            />
+          <div className="login-password-field">
+            <label htmlFor="login-password">Password</label>
+            <div className="selector-with-action">
+              <input
+                autoComplete="current-password"
+                id="login-password"
+                name="password"
+                onBlur={touchField}
+                onChange={updateField}
+                required
+                type={showPassword ? 'text' : 'password'}
+                value={form.password}
+                {...fieldProps(touched.password ? fieldErrors.password : '', 'login-password-error')}
+              />
+              <button
+                aria-label={showPassword ? 'Hide' : 'Show'}
+                className="action-icon-btn login-password-toggle"
+                title={showPassword ? 'Hide secret' : 'Show secret'}
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+              >
+                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              </button>
+            </div>
             <FieldError id="login-password-error" message={touched.password ? fieldErrors.password : ''} />
-          </label>
+          </div>
 
           {error ? <p className="form-error">{error}</p> : null}
 

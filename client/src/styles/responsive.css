@@ -1,4 +1,17 @@
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
+  .dashboard-cover-charts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-cover-charts > .chart-panel,
+  .dashboard-cover-charts > .chart-panel:nth-child(2) {
+    grid-column: span 1;
+  }
+
+  .dashboard-cover-charts > .chart-panel-featured {
+    grid-column: 1 / -1;
+  }
+
   .settings-layout {
     grid-template-columns: 1fr;
   }
@@ -20,34 +33,70 @@
   }
 
   .sidebar {
+    gap: 0;
     height: auto;
     max-height: none;
     overflow: visible;
-    position: static;
+    padding: 12px 16px;
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+
+  .sidebar-mobile-controls {
+    align-items: center;
+    display: inline-flex;
+  }
+
+  .desktop-theme-btn {
+    display: none;
+  }
+
+  .sidebar-drawer {
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    display: none;
+    margin-top: 12px;
+    max-height: calc(100dvh - 86px);
+    overflow-y: auto;
+    padding-top: 12px;
+  }
+
+  .sidebar-drawer.is-open {
+    display: flex;
   }
 
   .sidebar-footer {
-    margin-top: 0;
+    margin-top: 4px;
   }
 
   .sidebar-nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .bill-summary {
+    position: static;
+  }
+
   .metric-grid,
-  .dashboard-grid,
-  .dashboard-chart-grid,
+  .dashboard-cover-charts,
+  .dashboard-feeds-grid,
   .customer-workspace {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .payment-history-panel .inline-filter-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .dashboard-cover-charts > .chart-panel,
+  .dashboard-cover-charts > .chart-panel:nth-child(2) {
+    grid-column: span 1;
   }
 
-  .chart-panel-wide {
+  .dashboard-cover-charts > .chart-panel-featured,
+  .chart-panel-featured {
     grid-column: 1 / -1;
-    grid-row: auto;
+  }
+
+  .payment-history-panel .inline-filter-grid,
+  .inline-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .customer-workspace,
@@ -73,26 +122,51 @@
     grid-template-columns: 1fr;
   }
 
+  .login-password-field .selector-with-action {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .settings-layout {
     grid-template-columns: 1fr;
   }
+}
 
+@media (max-width: 760px) {
+  .dashboard-feeds-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 640px) {
+  .login-screen,
+  .session-screen {
+    padding: 14px;
+  }
+
   .login-panel {
     grid-template-columns: 1fr;
-    padding: 24px;
+    gap: 0;
+  }
+
+  .login-copy {
+    min-height: 0;
+    padding: 24px 20px;
+  }
+
+  .login-form {
+    padding: 24px 20px;
   }
 
   .main-panel {
-    padding: 18px;
+    padding: 12px;
+  }
+
+  .page {
+    gap: 12px;
   }
 
   .sidebar {
-    gap: 14px;
-    overflow: visible;
-    padding: 18px;
+    padding: 10px 14px;
   }
 
   .sidebar-footer {
@@ -102,28 +176,29 @@
   }
 
   .sidebar-footer button {
-    min-height: 40px;
-    padding: 0 10px;
+    min-height: 42px;
+    padding: 0 12px;
   }
 
   .sidebar-nav {
-    display: flex;
-    margin: 0 -4px;
-    max-width: calc(100vw - 28px);
-    overflow-x: auto;
-    padding: 0 4px 6px;
-    scrollbar-width: thin;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .sidebar-nav a {
-    flex: 0 0 auto;
-    min-height: 44px;
-    min-width: 122px;
+    min-height: 42px;
+    min-width: 0;
+    padding: 0 8px;
   }
 
   .metric-grid,
-  .dashboard-grid,
-  .dashboard-chart-grid,
+  .dashboard-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-cover-charts,
+  .dashboard-feeds-grid,
   .toolbar-panel,
   .toolbar-panel.inventory-toolbar,
   .toolbar-panel.bill-filter-toolbar,
@@ -135,29 +210,112 @@
   .customer-form,
   .form-row-3,
   .product-summary-3,
-  .detail-grid,
   .customer-ledger-summary,
   .ledger-facts,
-  .quick-actions,
   .payment-due-box,
-  .payment-due-box-3 {
+  .payment-due-box-3,
+  .bill-summary-bar {
     grid-template-columns: 1fr;
   }
 
-  .bill-item-row {
+  .quick-actions,
+  .hero-actions {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: stretch;
+    width: 100%;
+  }
+
+  .pill-summary-row {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .whatsapp-api-bar {
+    display: grid;
     grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .whatsapp-api-badge {
+    justify-self: start;
+  }
+
+  .whatsapp-api-recipient {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .whatsapp-api-recipient input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .whatsapp-manual-link {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .chart-panel {
+    overflow: hidden;
+  }
+
+  .quick-actions > :only-child,
+  .hero-actions > :only-child {
+    grid-column: 1 / -1;
+  }
+
+  .hero-actions a,
+  .quick-actions a,
+  .quick-actions button {
+    justify-content: center;
+    padding: 0 10px;
+    text-align: center;
+  }
+
+  .command-strip {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 14px;
+  }
+
+  .command-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .command-actions a,
+  .command-actions button,
+  .command-actions select {
+    flex: 1 1 135px;
+  }
+
+  .report-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .report-tabs button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .dashboard-cover-charts > .chart-panel,
+  .dashboard-cover-charts > .chart-panel:nth-child(2),
+  .dashboard-cover-charts > .chart-panel-featured {
+    grid-column: 1 / -1;
   }
 
   .bill-entry-panel,
-  .bill-rate-strip {
-    grid-template-columns: 1fr;
-  }
-
-  .bill-customer-facts {
-    grid-template-columns: 1fr;
-  }
-
-  .rate-override-row {
+  .bill-rate-strip,
+  .bill-customer-facts,
+  .rate-override-row,
+  .bill-payment-panel {
     grid-template-columns: 1fr;
   }
 
@@ -166,39 +324,71 @@
     margin-top: 0;
   }
 
-  .section-header-row {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
+  .section-header-row,
   .page-header,
-  .table-header-row,
-  .detail-header,
   .report-actions,
   .form-actions {
     align-items: stretch;
     flex-direction: column;
   }
 
+  .table-header-row,
+  .detail-header {
+    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
   .login-copy h1,
   .page-header h1 {
-    font-size: 26px;
+    font-size: 23px;
   }
 
   .workspace-panel,
   .metric-card,
-  .toolbar-panel {
-    padding: 16px;
+  .toolbar-panel,
+  .dashboard-hero {
+    padding: 14px;
   }
 
   .metric-card strong {
-    font-size: 24px;
+    font-size: 20px;
+  }
+
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .customer-detail-modal,
+  .form-panel {
+    max-height: calc(100dvh - 16px);
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .customer-detail-modal .detail-panel,
+  .form-panel {
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .bill-slip,
+  .customer-bill-slip {
+    padding: 14px;
+  }
+
+  .movement-item,
+  .compact-list-item,
+  .payment-due-docs-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
 
   .toast-stack {
-    left: 16px;
-    right: 16px;
-    top: 16px;
+    left: 12px;
+    right: 12px;
+    top: 12px;
     width: auto;
   }
 
@@ -222,9 +412,14 @@
     display: none;
   }
 
-  .table-shell tbody {
+  .table-shell tbody,
+  .table-shell tfoot {
     display: grid;
     gap: 10px;
+  }
+
+  .table-shell tfoot {
+    margin-top: 10px;
   }
 
   .table-shell tr {
@@ -236,10 +431,11 @@
   }
 
   .table-shell td {
-    align-items: start;
+    align-items: center;
     border-top: 1px solid var(--border);
     display: flex;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px 10px;
     justify-content: space-between;
     padding: 10px 12px;
     text-align: right;
@@ -252,7 +448,7 @@
   .table-shell td::before {
     color: var(--muted);
     content: attr(data-label);
-    flex: 0 0 42%;
+    flex: 0 1 42%;
     font-size: 11px;
     font-weight: 900;
     text-align: left;
@@ -263,7 +459,31 @@
     content: "";
   }
 
+  .bill-line-table tfoot td:empty {
+    display: none;
+  }
+
+  .bill-line-table tfoot td[colSpan] {
+    display: none;
+  }
+
+  .table-total-input {
+    max-width: 160px;
+    width: 100%;
+  }
+
   .row-actions {
+    flex-wrap: wrap;
     justify-content: flex-end;
+  }
+}
+
+@media (max-width: 380px) {
+  .metric-grid,
+  .dashboard-kpi-grid,
+  .sidebar-nav,
+  .quick-actions,
+  .hero-actions {
+    grid-template-columns: 1fr;
   }
 }

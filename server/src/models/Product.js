@@ -53,6 +53,24 @@ const productSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    locationStocks: {
+      type: [
+        {
+          location: {
+            type: String,
+            required: true,
+            trim: true,
+          },
+          quantity: {
+            type: Number,
+            required: true,
+            default: 0,
+            min: 0,
+          },
+        },
+      ],
+      default: [],
+    },
     lowStockThreshold: {
       type: Number,
       required: true,

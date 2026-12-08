@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { PackagePlus, Plus, Save, Trash2, UserPlus } from 'lucide-react';
 import { billApi } from '../services/api';
-import Alert from '../components/Alert';
 import BillSlipViewer from '../components/BillSlipViewer.jsx';
 import CustomerForm from '../components/CustomerForm.jsx';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
@@ -82,6 +81,39 @@ function NewBill() {
   const [itemTouched, setItemTouched] = useState({});
   const [lastRatesByProduct, setLastRatesByProduct] = useState({});
   const [draftRateEdited, setDraftRateEdited] = useState(false);
+  const [whatsappConfigured, setWhatsappConfigured] = useState(false);
+  const [autoSendWhatsApp, setAutoSendWhatsApp] = useState(false);
+  const [autoSendKey, setAutoSendKey] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadWhatsAppStatus() {
+      if (typeof billApi?.whatsappStatus !== 'function') {
+        return;
+      }
+
+      try {
+        const status = await billApi.whatsappStatus();
+        if (active) {
+          const configured = Boolean(status?.configured);
+          setWhatsappConfigured(configured);
+          setAutoSendWhatsApp(configured && status?.autoSendOnCreate !== false);
+        }
+      } catch (_error) {
+        if (active) {
+          setWhatsappConfigured(false);
+          setAutoSendWhatsApp(false);
+        }
+      }
+    }
+
+    loadWhatsAppStatus();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => c.id === customerId),
@@ -341,6 +373,7 @@ function NewBill() {
       });
 
       setSavedBill(response.bill);
+      setAutoSendKey(whatsappConfigured && autoSendWhatsApp ? `${response.bill.id}-${Date.now()}` : '');
       setCustomerId('');
       setLastRatesByProduct({});
       setLineDraft(emptyBillLineDraft);
@@ -578,13 +611,13 @@ function NewBill() {
 
                           return (
                             <tr key={`${item.product}-${index}`}>
-                              <td>
+                              <td data-label="Product">
                                 <div className="product-title-cell">
                                   <strong>{product ? product.name : 'Product removed'}</strong>
                                   <span>{product ? `${product.categoryLabel || toTitleCase(product.category)}${product.variety ? ` / ${formatVarietyLabel(product.variety)}` : ''}` : ''}</span>
                                 </div>
                               </td>
-                              <td>
+                              <td data-label="Cartons">
                                 <input
                                   min="0.01"
                                   onBlur={() => setItemTouched((current) => ({ ...current, [`${index}.quantity`]: true }))}
@@ -596,7 +629,7 @@ function NewBill() {
                                 />
                                 <FieldError id={`bill-item-${index}-quantity-error`} message={itemError(index, 'quantity')} />
                               </td>
-                              <td>
+                              <td data-label="Pcs / Pkt">
                                 <input
                                   min="1"
                                   onBlur={() => setItemTouched((current) => ({ ...current, [`${index}.packagingSize`]: true }))}
@@ -609,7 +642,7 @@ function NewBill() {
                                 />
                                 <FieldError id={`bill-item-${index}-packaging-error`} message={itemError(index, 'packagingSize')} />
                               </td>
-                              <td>
+                              <td data-label="Pkts / Ctn">
                                 <input
                                   min="1"
                                   onBlur={() => setItemTouched((current) => ({ ...current, [`${index}.packetCountPerCarton`]: true }))}
@@ -621,7 +654,7 @@ function NewBill() {
                                 />
                                 <FieldError id={`bill-item-${index}-packets-error`} message={itemError(index, 'packetCountPerCarton')} />
                               </td>
-                              <td>
+                              <td data-label="Rate">
                                 <input
                                   min="0.01"
                                   onBlur={() => setItemTouched((current) => ({ ...current, [`${index}.rate`]: true }))}
@@ -633,11 +666,11 @@ function NewBill() {
                                 />
                                 <FieldError id={`bill-item-${index}-rate-error`} message={itemError(index, 'rate')} />
                               </td>
-                              <td>{product ? formulaText(item, pricing, packetRate) : ''}</td>
-                              <td>
+                              <td data-label="Formula">{product ? formulaText(item, pricing, packetRate) : ''}</td>
+                              <td data-label="Total">
                                 <strong>{money(lineTotal)}</strong>
                               </td>
-                              <td>
+                              <td data-label="Action">
                                 <button className="action-icon-btn danger-button" type="button" onClick={() => removeItem(index)} aria-label="Remove" title="Remove item"><Trash2 size={15} aria-hidden="true" /></button>
                               </td>
                             </tr>
@@ -647,14 +680,14 @@ function NewBill() {
                       <tfoot>
                         <tr>
                           <td colSpan="6" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Total Amount:</td>
-                          <td style={{ padding: '12px' }}>
+                          <td data-label="Total Amount" style={{ padding: '12px' }}>
                             <strong>{money(summary.total)}</strong>
                           </td>
                           <td></td>
                         </tr>
                         <tr>
                           <td colSpan="6" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Paid Amount:</td>
-                          <td style={{ padding: '12px' }}>
+                          <td data-label="Paid Amount" style={{ padding: '12px' }}>
                             <input
                               type="number"
                               min="0"
@@ -673,7 +706,7 @@ function NewBill() {
                         </tr>
                         <tr>
                           <td colSpan="6" className="align-right" style={{ fontWeight: 'bold', padding: '12px' }}>Due Amount:</td>
-                          <td style={{ padding: '12px' }}>
+                          <td data-label="Due Amount" style={{ padding: '12px' }}>
                             <strong className={summary.due > 0 ? 'amount-due' : ''}>{money(summary.due)}</strong>
                           </td>
                           <td></td>
@@ -705,6 +738,31 @@ function NewBill() {
 
           {error ? <p className="form-error field-wide">{error}</p> : null}
 
+          {selectedCustomer &&
+          Number(selectedCustomer.creditLimit || 0) > 0 &&
+          Number(selectedCustomer.currentDue || 0) + Number(summary.due || 0) >
+            Number(selectedCustomer.creditLimit) ? (
+            <p className="form-warning field-wide" role="status">
+              Credit limit warning: {selectedCustomer.name}&apos;s balance after this bill (
+              {money(Number(selectedCustomer.currentDue || 0) + Number(summary.due || 0))}) exceeds their credit
+              limit of {money(selectedCustomer.creditLimit)}.
+            </p>
+          ) : null}
+
+          {whatsappConfigured ? (
+            <label className="whatsapp-autosend-toggle field-wide">
+              <input
+                type="checkbox"
+                checked={autoSendWhatsApp}
+                onChange={(event) => setAutoSendWhatsApp(event.target.checked)}
+              />
+              <span>
+                Auto-send bill on WhatsApp after saving
+                {selectedCustomer?.phone ? ` (to ${selectedCustomer.phone})` : ''}
+              </span>
+            </label>
+          ) : null}
+
           <div className="form-actions field-wide" style={{ marginTop: '20px' }}>
             <button className="btn-with-icon" disabled={isSaving} type="submit"><Save size={16} aria-hidden="true" /> {isSaving ? 'Saving bill...' : 'Save bill'}</button>
           </div>
@@ -716,7 +774,7 @@ function NewBill() {
           <div className="table-header-row">
             <h2>Saved bill</h2>
           </div>
-          <BillSlipViewer bill={savedBill} />
+          <BillSlipViewer bill={savedBill} autoSendKey={autoSendKey} />
         </section>
       ) : null}
 

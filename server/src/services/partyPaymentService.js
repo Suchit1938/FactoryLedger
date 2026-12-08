@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { recordAudit } = require('./auditService');
 const { dateRangeQuery, httpError, roundMoney } = require('../utils/controllerHelpers');
 const {
   badRequest,
@@ -289,6 +290,14 @@ async function reversePartyPayment(config, req, res, next) {
       reversedPayment = payment;
     });
 
+    await recordAudit({
+      req,
+      action: `${config.partyField}_payment_reversed`,
+      entityType: config.partyField === 'supplier' ? 'supplier_payment' : 'payment',
+      entityId: reversedPayment._id,
+      summary: `Reversed ${config.partyLower} payment of ${reversedPayment.amount} for ${reversedPayment[config.partyNameSnapshotField]} (${reversedPayment.reverseReason})`,
+    });
+
     res.json({ payment: serializePartyPayment(config, reversedPayment) });
   } catch (error) {
     next(error);
@@ -339,6 +348,9 @@ async function listPartyDues(config, req, res, next) {
           name: party.name,
           phone: party.phone || '',
           currentDue: party.currentDue,
+          creditLimit: party.creditLimit || 0,
+          followUpDate: party.followUpDate || null,
+          followUpNote: party.followUpNote || '',
           openingDueRemaining: roundMoney(Math.max(party.currentDue - docDueTotal, 0)),
           [config.unpaidCountField]: docs.length,
           [config.oldestDocNumberField]: oldestDoc?.[config.docNumberField] || null,

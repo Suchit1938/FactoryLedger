@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Printer, Save, Trash2, Truck } from 'lucide-react';
-import { productApi, purchaseApi, supplierApi } from '../services/api';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, Printer, RotateCcw, Save, Trash2, Truck, X } from 'lucide-react';
+import { productApi, purchaseApi, settingsApi, supplierApi } from '../services/api';
 import { FieldError, fieldProps, touchedError } from '../components/FieldError.jsx';
 import PurchaseSlip from '../components/PurchaseSlip.jsx';
 import SupplierForm from '../components/SupplierForm.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import { formatProductDisplayName } from '../utils/productHelpers.js';
-import { formatMoney as money, roundMoney } from '../utils/formatters.js';
+import { formatMoney as money, formatRate, roundMoney } from '../utils/formatters.js';
 import {
   isNonNegativeMoney,
   isPositiveMoney,
@@ -43,11 +44,42 @@ function computeLineTotal(item) {
   return roundMoney(rate * quantity);
 }
 
+function formatLineFormula(item) {
+  const quantity = Number(item.quantity || 0);
+  const rate = Number(item.rate || 0);
+  if (quantity <= 0 || rate <= 0) {
+    return 'Enter cartons and buying rate';
+  }
+
+  if (item.rateMode === 'piece') {
+    return `${quantity} ctns × ${item.packetCountPerCarton || 1} pkts × ${item.packagingSize || 'pcs'} pcs × ${formatRate(rate)}`;
+  }
+
+  if (item.rateMode === 'packet') {
+    return `${quantity} ctns × ${item.packetCountPerCarton || 1} pkts × ${formatRate(rate)}`;
+  }
+
+  return `${quantity} ctns × ${formatRate(rate)}`;
+}
+
 function NewPurchase() {
   const toast = useToast();
+  const [searchParams] = useSearchParams();
+  const initialSupplierId = searchParams.get('supplier') || '';
+  const reorderProductIds = useMemo(
+    () =>
+      String(searchParams.get('reorder') || '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    [searchParams]
+  );
+  const reorderAppliedRef = React.useRef(false);
+
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
-  const [supplierId, setSupplierId] = useState('');
+  const [companyName, setCompanyName] = useState('FactoryLedger');
+  const [supplierId, setSupplierId] = useState(initialSupplierId);
   const [supplierBillNumber, setSupplierBillNumber] = useState('');
   const [items, setItems] = useState([{ ...emptyItemRow }]);
   const [discount, setDiscount] = useState('0');
@@ -81,7 +113,71 @@ function NewPurchase() {
 
   useEffect(() => {
     loadLookups();
+    let active = true;
+    Promise.resolve(settingsApi.get())
+      .then((response) => {
+        if (active && response?.settings?.companyName) {
+          setCompanyName(response.settings.companyName);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (reorderAppliedRef.current || reorderProductIds.length === 0 || products.length === 0) {
+      return;
+    }
+
+    const productById = new Map(products.map((product) => [product.id, product]));
+    const reorderProducts = reorderProductIds.map((id) => productById.get(id)).filter(Boolean);
+    if (reorderProducts.length === 0) {
+      return;
+    }
+
+    reorderAppliedRef.current = true;
+    let chosenSupplier = suppliers.find((supplier) => supplier.id === supplierId) || null;
+    if (!chosenSupplier && suppliers.length > 0) {
+      let bestMatchCount = 0;
+      for (const supplier of suppliers) {
+        const rateSet = new Set((supplier.buyingRates || []).map((entry) => entry.product));
+        const matchCount = reorderProducts.filter((product) => rateSet.has(product.id)).length;
+        if (matchCount > bestMatchCount) {
+          bestMatchCount = matchCount;
+          chosenSupplier = supplier;
+        }
+      }
+      if (chosenSupplier) {
+        setSupplierId(chosenSupplier.id);
+      }
+    }
+
+    const rateMap = new Map(
+      (chosenSupplier?.buyingRates || []).map((entry) => [entry.product, entry])
+    );
+
+    setItems(
+      reorderProducts.map((product) => {
+        const savedRate = rateMap.get(product.id);
+        const suggestedQty = Math.max(
+          1,
+          Math.ceil(Number(product.lowStockThreshold || 0) - Number(product.currentStock || 0) + 1)
+        );
+        return {
+          ...emptyItemRow,
+          product: product.id,
+          quantity: String(suggestedQty),
+          rateMode: savedRate?.rateMode || 'carton',
+          rate: savedRate?.rate != null ? String(savedRate.rate) : '',
+          packagingSize: product.packagingSize || '',
+          packetCountPerCarton: String(product.packetCountPerCarton || 1),
+        };
+      })
+    );
+  }, [products, reorderProductIds, supplierId, suppliers]);
 
   const selectedSupplier = useMemo(
     () => suppliers.find((supplier) => supplier.id === supplierId) || null,
@@ -226,6 +322,18 @@ function NewPurchase() {
     );
   }
 
+  function resetForm() {
+    setSupplierId('');
+    setSupplierBillNumber('');
+    setItems([{ ...emptyItemRow }]);
+    setDiscount('0');
+    setTax('0');
+    setPaidAmount('0');
+    setNote('');
+    setTouched({});
+    setError('');
+  }
+
   async function handleSavePurchase(event) {
     event.preventDefault();
     const touchedAll = { supplier: true, discount: true, tax: true, paidAmount: true };
@@ -310,22 +418,37 @@ function NewPurchase() {
         <p className="empty-copy">Loading suppliers and products...</p>
       ) : (
         <div className="billing-layout">
-          <form className="workspace-panel billing-form" onSubmit={handleSavePurchase}>
-            <div className="form-row-2">
+          <form
+            className={`workspace-panel customer-form billing-form${savedPurchase ? ' print-hidden' : ''}`}
+            onSubmit={handleSavePurchase}
+          >
+            <div className="bill-customer-panel field-wide">
               <label>
                 Supplier / Party
-                <select
-                  value={supplierId}
-                  onChange={(event) => handleSelectSupplier(event.target.value)}
-                  {...fieldProps(touchedError(fieldErrors, touched, 'supplier'), 'purchase-supplier-error')}
-                >
-                  <option value="">Select supplier</option>
-                  {suppliers.map((supplier) => (
-                    <option key={supplier.id} value={supplier.id}>
-                      {supplier.name} {supplier.currentDue > 0 ? `(Due: ${money(supplier.currentDue)})` : ''}
-                    </option>
-                  ))}
-                </select>
+                <div className="selector-with-action">
+                  <select
+                    required
+                    value={supplierId}
+                    onChange={(event) => handleSelectSupplier(event.target.value)}
+                    {...fieldProps(touchedError(fieldErrors, touched, 'supplier'), 'purchase-supplier-error')}
+                  >
+                    <option value="">Select supplier</option>
+                    {suppliers.map((supplier) => (
+                      <option key={supplier.id} value={supplier.id}>
+                        {supplier.name} {supplier.currentDue > 0 ? `(Due: ${money(supplier.currentDue)})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    className="action-icon-btn secondary-button"
+                    type="button"
+                    onClick={() => setIsQuickSupplierOpen(true)}
+                    aria-label="Quick add supplier"
+                    title="Add supplier"
+                  >
+                    <Truck size={16} aria-hidden="true" />
+                  </button>
+                </div>
                 <FieldError id="purchase-supplier-error" message={touchedError(fieldErrors, touched, 'supplier')} />
               </label>
 
@@ -338,18 +461,22 @@ function NewPurchase() {
                   onChange={(event) => setSupplierBillNumber(event.target.value)}
                 />
               </label>
+
+              <div className="bill-customer-facts field-wide">
+                <div>
+                  <span>Payable due</span>
+                  <strong className={selectedSupplier?.currentDue > 0 ? 'amount-due' : ''}>
+                    {money(selectedSupplier?.currentDue || 0)}
+                  </strong>
+                </div>
+                <div>
+                  <span>Saved buying rates</span>
+                  <strong>{selectedSupplier?.buyingRates?.length || 0}</strong>
+                </div>
+              </div>
             </div>
 
-            {selectedSupplier ? (
-              <p className="table-subtext">
-                Current payable due for {selectedSupplier.name}:{' '}
-                <strong className={selectedSupplier.currentDue > 0 ? 'amount-due' : ''}>
-                  {money(selectedSupplier.currentDue)}
-                </strong>
-              </p>
-            ) : null}
-
-            <div className="table-header-row">
+            <div className="table-header-row field-wide">
               <div>
                 <h2>Purchased stock items</h2>
                 <p className="table-subtext">Entering stock here automatically increases inventory and supplier due.</p>
@@ -364,149 +491,162 @@ function NewPurchase() {
               </button>
             </div>
 
-            {items.map((item, index) => {
-              const lineTotal = computeLineTotal(item);
-              return (
-                <div className="purchase-line-card" key={`purchase-line-${index}`}>
-                  <div className="form-row-3">
-                    <label>
-                      Product
-                      <select
-                        value={item.product}
-                        onChange={(event) => updateItem(index, 'product', event.target.value)}
-                        {...fieldProps(
-                          touchedError(fieldErrors, touched, `items.${index}.product`),
-                          `purchase-item-product-error-${index}`
-                        )}
-                      >
-                        <option value="">Select product</option>
-                        {products.map((product) => (
-                          <option key={product.id} value={product.id}>
-                            {formatProductDisplayName(product)} ({product.currentStock} ctns)
-                          </option>
-                        ))}
-                      </select>
-                      <FieldError
-                        id={`purchase-item-product-error-${index}`}
-                        message={touchedError(fieldErrors, touched, `items.${index}.product`)}
-                      />
-                    </label>
-
-                    <label>
-                      Cartons
-                      <input
-                        min="0.01"
-                        step="0.01"
-                        type="number"
-                        placeholder="Cartons bought"
-                        value={item.quantity}
-                        onChange={(event) => updateItem(index, 'quantity', event.target.value)}
-                        {...fieldProps(
-                          touchedError(fieldErrors, touched, `items.${index}.quantity`),
-                          `purchase-item-qty-error-${index}`
-                        )}
-                      />
-                      <FieldError
-                        id={`purchase-item-qty-error-${index}`}
-                        message={touchedError(fieldErrors, touched, `items.${index}.quantity`)}
-                      />
-                    </label>
-
-                    <label>
-                      Rate Unit
-                      <select
-                        value={item.rateMode}
-                        onChange={(event) => updateItem(index, 'rateMode', event.target.value)}
-                      >
-                        <option value="carton">Per Carton</option>
-                        <option value="packet">Per Packet</option>
-                        <option value="piece">Per Piece</option>
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="form-row-3">
-                    <label>
-                      Buying Rate ({item.rateMode})
-                      <input
-                        min={item.rateMode === 'piece' ? '0.0001' : '0.01'}
-                        step={item.rateMode === 'piece' ? '0.0001' : '0.01'}
-                        type="number"
-                        placeholder="Buying rate"
-                        value={item.rate}
-                        onChange={(event) => updateItem(index, 'rate', event.target.value)}
-                        {...fieldProps(
-                          touchedError(fieldErrors, touched, `items.${index}.rate`),
-                          `purchase-item-rate-error-${index}`
-                        )}
-                      />
-                      <FieldError
-                        id={`purchase-item-rate-error-${index}`}
-                        message={touchedError(fieldErrors, touched, `items.${index}.rate`)}
-                      />
-                    </label>
-
-                    {item.rateMode === 'piece' ? (
+            <div className="purchase-items-stack field-wide">
+              {items.map((item, index) => {
+                const lineTotal = computeLineTotal(item);
+                return (
+                  <div className="purchase-line-card" key={`purchase-line-${index}`}>
+                    <div className="form-row-3">
                       <label>
-                        Pieces / Packet
-                        <input
-                          min="1"
-                          step="1"
-                          type="number"
-                          value={item.packagingSize}
-                          onChange={(event) => updateItem(index, 'packagingSize', event.target.value)}
+                        Product
+                        <select
+                          required
+                          value={item.product}
+                          onChange={(event) => updateItem(index, 'product', event.target.value)}
                           {...fieldProps(
-                            touchedError(fieldErrors, touched, `items.${index}.packagingSize`),
-                            `purchase-item-pcs-error-${index}`
+                            touchedError(fieldErrors, touched, `items.${index}.product`),
+                            `purchase-item-product-error-${index}`
                           )}
-                        />
-                        <FieldError
-                          id={`purchase-item-pcs-error-${index}`}
-                          message={touchedError(fieldErrors, touched, `items.${index}.packagingSize`)}
-                        />
-                      </label>
-                    ) : null}
-
-                    {item.rateMode === 'piece' || item.rateMode === 'packet' ? (
-                      <label>
-                        Packets / Carton
-                        <input
-                          min="1"
-                          step="1"
-                          type="number"
-                          value={item.packetCountPerCarton}
-                          onChange={(event) => updateItem(index, 'packetCountPerCarton', event.target.value)}
-                          {...fieldProps(
-                            touchedError(fieldErrors, touched, `items.${index}.packetCountPerCarton`),
-                            `purchase-item-pkts-error-${index}`
-                          )}
-                        />
-                        <FieldError
-                          id={`purchase-item-pkts-error-${index}`}
-                          message={touchedError(fieldErrors, touched, `items.${index}.packetCountPerCarton`)}
-                        />
-                      </label>
-                    ) : null}
-
-                    <div className="purchase-line-total">
-                      <span>Line total</span>
-                      <strong>{money(lineTotal)}</strong>
-                      {items.length > 1 ? (
-                        <button
-                          className="action-icon-btn danger-button"
-                          type="button"
-                          onClick={() => setItems((c) => c.filter((_, idx) => idx !== index))}
-                          aria-label="Remove item"
-                          title="Remove item"
                         >
-                          <Trash2 size={15} aria-hidden="true" />
-                        </button>
+                          <option value="">Select product</option>
+                          {products.map((product) => (
+                            <option key={product.id} value={product.id}>
+                              {formatProductDisplayName(product)} ({product.currentStock} ctns)
+                            </option>
+                          ))}
+                        </select>
+                        <FieldError
+                          id={`purchase-item-product-error-${index}`}
+                          message={touchedError(fieldErrors, touched, `items.${index}.product`)}
+                        />
+                      </label>
+
+                      <label>
+                        Cartons
+                        <input
+                          required
+                          min="0.01"
+                          step="0.01"
+                          type="number"
+                          placeholder="Cartons bought"
+                          value={item.quantity}
+                          onChange={(event) => updateItem(index, 'quantity', event.target.value)}
+                          {...fieldProps(
+                            touchedError(fieldErrors, touched, `items.${index}.quantity`),
+                            `purchase-item-qty-error-${index}`
+                          )}
+                        />
+                        <FieldError
+                          id={`purchase-item-qty-error-${index}`}
+                          message={touchedError(fieldErrors, touched, `items.${index}.quantity`)}
+                        />
+                      </label>
+
+                      <label>
+                        Rate Unit
+                        <select
+                          value={item.rateMode}
+                          onChange={(event) => updateItem(index, 'rateMode', event.target.value)}
+                        >
+                          <option value="carton">Per Carton</option>
+                          <option value="packet">Per Packet</option>
+                          <option value="piece">Per Piece</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="purchase-rate-row">
+                      <label>
+                        Buying Rate ({item.rateMode})
+                        <input
+                          required
+                          min={item.rateMode === 'piece' ? '0.0001' : '0.01'}
+                          step={item.rateMode === 'piece' ? '0.0001' : '0.01'}
+                          type="number"
+                          placeholder="Buying rate"
+                          value={item.rate}
+                          onChange={(event) => updateItem(index, 'rate', event.target.value)}
+                          {...fieldProps(
+                            touchedError(fieldErrors, touched, `items.${index}.rate`),
+                            `purchase-item-rate-error-${index}`
+                          )}
+                        />
+                        <FieldError
+                          id={`purchase-item-rate-error-${index}`}
+                          message={touchedError(fieldErrors, touched, `items.${index}.rate`)}
+                        />
+                      </label>
+
+                      {item.rateMode === 'piece' ? (
+                        <label>
+                          Pieces / Packet
+                          <input
+                            required
+                            min="1"
+                            step="1"
+                            type="number"
+                            placeholder="e.g. 250"
+                            value={item.packagingSize}
+                            onChange={(event) => updateItem(index, 'packagingSize', event.target.value)}
+                            {...fieldProps(
+                              touchedError(fieldErrors, touched, `items.${index}.packagingSize`),
+                              `purchase-item-pcs-error-${index}`
+                            )}
+                          />
+                          <FieldError
+                            id={`purchase-item-pcs-error-${index}`}
+                            message={touchedError(fieldErrors, touched, `items.${index}.packagingSize`)}
+                          />
+                        </label>
+                      ) : null}
+
+                      {item.rateMode === 'piece' || item.rateMode === 'packet' ? (
+                        <label>
+                          Packets / Carton
+                          <input
+                            required
+                            min="1"
+                            step="1"
+                            type="number"
+                            value={item.packetCountPerCarton}
+                            onChange={(event) => updateItem(index, 'packetCountPerCarton', event.target.value)}
+                            {...fieldProps(
+                              touchedError(fieldErrors, touched, `items.${index}.packetCountPerCarton`),
+                              `purchase-item-pkts-error-${index}`
+                            )}
+                          />
+                          <FieldError
+                            id={`purchase-item-pkts-error-${index}`}
+                            message={touchedError(fieldErrors, touched, `items.${index}.packetCountPerCarton`)}
+                          />
+                        </label>
                       ) : null}
                     </div>
+
+                    <div className="purchase-line-footer">
+                      <span className="table-subtext">{formatLineFormula(item)}</span>
+                      <div className="purchase-line-footer-right">
+                        <div>
+                          <span>Line total</span>
+                          <strong>{money(lineTotal)}</strong>
+                        </div>
+                        {items.length > 1 ? (
+                          <button
+                            className="action-icon-btn danger-button"
+                            type="button"
+                            onClick={() => setItems((c) => c.filter((_, idx) => idx !== index))}
+                            aria-label="Remove item"
+                            title="Remove item"
+                          >
+                            <Trash2 size={15} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
 
             <div className="form-row-3">
               <label>
@@ -558,7 +698,7 @@ function NewPurchase() {
               </label>
             </div>
 
-            <label>
+            <label className="field-wide">
               Note (Optional)
               <textarea
                 maxLength="500"
@@ -569,7 +709,7 @@ function NewPurchase() {
               />
             </label>
 
-            <div className="bill-summary-bar">
+            <div className="bill-summary-bar field-wide">
               <div>
                 <span>Subtotal</span>
                 <strong>{money(subtotal)}</strong>
@@ -584,9 +724,20 @@ function NewPurchase() {
               </div>
             </div>
 
-            {error ? <p className="form-error">{error}</p> : null}
+            {error ? <p className="form-error field-wide">{error}</p> : null}
 
-            <div className="form-actions">
+            <div className="form-actions field-wide">
+              <button
+                className="secondary-button btn-with-icon"
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  toast.info('Purchase form cleared.');
+                }}
+              >
+                <RotateCcw size={15} aria-hidden="true" />
+                Clear
+              </button>
               <button className="btn-with-icon" disabled={isSaving} type="submit">
                 <Save size={16} aria-hidden="true" />
                 {isSaving ? 'Saving purchase...' : 'Save purchase & add stock'}
@@ -594,22 +745,34 @@ function NewPurchase() {
             </div>
           </form>
 
-          <aside className="workspace-panel">
-            <div className="table-header-row">
-              <h2>Purchase slip</h2>
-              {savedPurchase ? (
-                <button className="secondary-button btn-with-icon" type="button" onClick={() => window.print()}>
-                  <Printer size={15} aria-hidden="true" />
-                  Print
-                </button>
-              ) : null}
-            </div>
-            {savedPurchase ? (
-              <PurchaseSlip purchase={savedPurchase} paidLabel="Paid now" dueLabel="Balance due" />
-            ) : (
-              <p className="empty-copy">Save a purchase to preview and print its stock receipt.</p>
-            )}
-          </aside>
+          {savedPurchase ? (
+            <section className="workspace-panel">
+              <div className="table-header-row">
+                <h2>Saved purchase slip</h2>
+                <div className="row-actions payment-receipt-actions">
+                  <button className="btn-with-icon" type="button" onClick={() => window.print()}>
+                    <Printer size={15} aria-hidden="true" />
+                    Print / Save PDF
+                  </button>
+                  <button
+                    className="action-icon-btn secondary-button"
+                    type="button"
+                    onClick={() => setSavedPurchase(null)}
+                    aria-label="Close slip"
+                    title="Close slip"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <PurchaseSlip
+                purchase={savedPurchase}
+                companyName={companyName}
+                paidLabel="Paid now"
+                dueLabel="Balance due"
+              />
+            </section>
+          ) : null}
         </div>
       )}
 

@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Eye, RotateCcw, XCircle } from 'lucide-react';
+import { useOptionalAuth } from '../auth/AuthContext';
 import { billApi } from '../services/api';
 import BillDetailModal from '../components/BillDetailModal.jsx';
+import { InsightBarChart } from '../components/InsightCharts.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
-import { formatMoney as money } from '../utils/formatters.js';
+import { formatMoney as money, roundMoney } from '../utils/formatters.js';
 
 function BillHistory() {
+  const { user } = useOptionalAuth() || {};
+  const isOwner = (user?.role || 'owner') === 'owner';
   const toast = useToast();
   const [bills, setBills] = useState([]);
   const [search, setSearch] = useState('');
@@ -81,16 +85,59 @@ function BillHistory() {
     }
   }
 
+  const summary = useMemo(() => {
+    const activeBills = bills.filter((bill) => bill.status !== 'cancelled');
+    const statusBuckets = [
+      { label: 'Paid', amount: 0, count: 0, color: 'var(--success)' },
+      { label: 'Partly Paid', amount: 0, count: 0, color: 'var(--warning)' },
+      { label: 'Unpaid', amount: 0, count: 0, color: 'var(--danger)' },
+    ];
+    for (const bill of activeBills) {
+      const target =
+        bill.status === 'paid' ? statusBuckets[0] : bill.status === 'partial' ? statusBuckets[1] : statusBuckets[2];
+      target.amount = roundMoney(target.amount + Number(bill.total || 0));
+      target.count += 1;
+    }
+    return {
+      count: bills.length,
+      totalBilled: roundMoney(activeBills.reduce((sum, bill) => sum + Number(bill.total || 0), 0)),
+      totalCollected: roundMoney(activeBills.reduce((sum, bill) => sum + Number(bill.paidAmount || 0), 0)),
+      totalDue: roundMoney(activeBills.reduce((sum, bill) => sum + Number(bill.dueAmount || 0), 0)),
+      statusBuckets: statusBuckets.filter((b) => b.count > 0),
+    };
+  }, [bills]);
+
+  const hasModal = Boolean(selectedBill);
+
   return (
     <section className="page">
-      <header className="page-header">
+      <header className={`page-header${hasModal ? ' print-hidden' : ''}`}>
         <div>
           <span>Bill History</span>
           <h1>Saved bills</h1>
         </div>
       </header>
 
-      <section className="toolbar-panel bill-filter-toolbar">
+      <section className={`metric-grid${hasModal ? ' print-hidden' : ''}`}>
+        <article className="metric-card">
+          <span>Bills shown</span>
+          <strong>{summary.count}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Total billed</span>
+          <strong>{money(summary.totalBilled)}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Total collected</span>
+          <strong>{money(summary.totalCollected)}</strong>
+        </article>
+        <article className="metric-card">
+          <span>Pending due</span>
+          <strong className={summary.totalDue > 0 ? 'amount-due' : ''}>{money(summary.totalDue)}</strong>
+        </article>
+      </section>
+
+      <section className={`toolbar-panel bill-filter-toolbar${hasModal ? ' print-hidden' : ''}`}>
         <label>
           Search bills
           <input
@@ -129,9 +176,33 @@ function BillHistory() {
         </button>
       </section>
 
-      {error ? <p className="form-error">{error}</p> : null}
+      {error ? <p className={`form-error${hasModal ? ' print-hidden' : ''}`}>{error}</p> : null}
 
-      <section className="workspace-panel">
+      {!isLoading && summary.statusBuckets.length > 0 ? (
+        <section className={`workspace-panel chart-panel${hasModal ? ' print-hidden' : ''}`}>
+          <div className="table-header-row">
+            <div>
+              <h2>Bill Payment Status</h2>
+              <p className="table-subtext">Active bill value grouped by settlement status</p>
+            </div>
+            <div className="pill-summary-row">
+              {summary.statusBuckets.map((bucket) => (
+                <span className="status-pill muted" key={bucket.label}>
+                  {bucket.label}: {bucket.count} ({money(bucket.amount)})
+                </span>
+              ))}
+            </div>
+          </div>
+          <InsightBarChart
+            data={summary.statusBuckets}
+            series={[{ dataKey: 'amount', name: 'Billed Amount' }]}
+            colorByPoint
+            heightClass="chart-box-small"
+          />
+        </section>
+      ) : null}
+
+      <section className={`workspace-panel${hasModal ? ' print-hidden' : ''}`}>
         <div className="table-header-row">
           <h2>Recent bills</h2>
           <span>{bills.length} shown</span>
@@ -199,7 +270,7 @@ function BillHistory() {
         bill={selectedBill}
         onClose={() => setSelectedBill(null)}
         extraActions={
-          selectedBill?.status !== 'cancelled' && selectedBill?.paidAmount === 0 ? (
+          isOwner && selectedBill?.status !== 'cancelled' && selectedBill?.paidAmount === 0 ? (
             <button
               className="btn-danger-soft btn-with-icon"
               disabled={isCancelling}
@@ -212,7 +283,7 @@ function BillHistory() {
           ) : null
         }
         beforeSlip={
-          selectedBill?.status !== 'cancelled' && selectedBill?.paidAmount === 0 ? (
+          isOwner && selectedBill?.status !== 'cancelled' && selectedBill?.paidAmount === 0 ? (
             <label className="cancel-reason-field">
               Cancel reason
               <textarea

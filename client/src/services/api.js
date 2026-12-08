@@ -41,6 +41,14 @@ export const customerApi = {
     const response = await api.patch(`/customers/${id}/deactivate`);
     return response.data;
   },
+  async updateFollowUp(id, payload) {
+    const response = await api.patch(`/customers/${id}/follow-up`, payload);
+    return response.data;
+  },
+  async statement(id, params = {}) {
+    const response = await api.get(`/customers/${id}/statement`, { params });
+    return response.data;
+  },
 };
 
 export const productApi = {
@@ -72,6 +80,14 @@ export const productApi = {
     const response = await api.post('/products/bulk-stock-in', payload);
     return response.data;
   },
+  async physicalCount(payload) {
+    const response = await api.post('/products/physical-count', payload);
+    return response.data;
+  },
+  async transfer(id, payload) {
+    const response = await api.post(`/products/${id}/transfer`, payload);
+    return response.data;
+  },
   async deactivate(id) {
     const response = await api.patch(`/products/${id}/deactivate`);
     return response.data;
@@ -99,6 +115,14 @@ export const billApi = {
   },
   async cancel(id, payload) {
     const response = await api.patch(`/bills/${id}/cancel`, payload);
+    return response.data;
+  },
+  async whatsappStatus() {
+    const response = await api.get('/bills/whatsapp-status');
+    return response.data;
+  },
+  async sendWhatsApp(id, payload = {}) {
+    const response = await api.post(`/bills/${id}/send-whatsapp`, payload);
     return response.data;
   },
 };
@@ -131,8 +155,24 @@ export const reportApi = {
     const response = await api.get('/reports/sales', { params });
     return response.data;
   },
+  async purchases(params = {}) {
+    const response = await api.get('/reports/purchases', { params });
+    return response.data;
+  },
   async customerDues(params = {}) {
     const response = await api.get('/reports/customer-dues', { params });
+    return response.data;
+  },
+  async supplierDues(params = {}) {
+    const response = await api.get('/reports/supplier-dues', { params });
+    return response.data;
+  },
+  async profit(params = {}) {
+    const response = await api.get('/reports/profit', { params });
+    return response.data;
+  },
+  async expenses(params = {}) {
+    const response = await api.get('/reports/expenses', { params });
     return response.data;
   },
   async stockMovements(params = {}) {
@@ -181,6 +221,10 @@ export const supplierApi = {
     const response = await api.patch(`/suppliers/${id}/deactivate`);
     return response.data;
   },
+  async statement(id, params = {}) {
+    const response = await api.get(`/suppliers/${id}/statement`, { params });
+    return response.data;
+  },
 };
 
 export const purchaseApi = {
@@ -217,6 +261,51 @@ export const supplierPaymentApi = {
   },
   async dues(params = {}) {
     const response = await api.get('/supplier-payments/dues', { params });
+    return response.data;
+  },
+};
+
+export const expenseApi = {
+  async list(params = {}) {
+    const response = await api.get('/expenses', { params });
+    return response.data;
+  },
+  async create(payload) {
+    const response = await api.post('/expenses', payload);
+    return response.data;
+  },
+  async logMonthlyRent(payload) {
+    const response = await api.post('/expenses/log-monthly-rent', payload);
+    return response.data;
+  },
+  async remove(id) {
+    const response = await api.delete(`/expenses/${id}`);
+    return response.data;
+  },
+};
+
+export const staffApi = {
+  async list() {
+    const response = await api.get('/staff');
+    return response.data;
+  },
+  async create(payload) {
+    const response = await api.post('/staff', payload);
+    return response.data;
+  },
+  async update(id, payload) {
+    const response = await api.patch(`/staff/${id}`, payload);
+    return response.data;
+  },
+};
+
+export const adminApi = {
+  async auditLogs(params = {}) {
+    const response = await api.get('/admin/audit-logs', { params });
+    return response.data;
+  },
+  async backup() {
+    const response = await api.get('/admin/backup');
     return response.data;
   },
 };

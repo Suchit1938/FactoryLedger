@@ -1,13 +1,16 @@
 const express = require('express');
 const cors = require('cors');
+const adminRoutes = require('./routes/adminRoutes');
 const authRoutes = require('./routes/authRoutes');
 const billRoutes = require('./routes/billRoutes');
 const customerRoutes = require('./routes/customerRoutes');
+const expenseRoutes = require('./routes/expenseRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const productRoutes = require('./routes/productRoutes');
 const purchaseRoutes = require('./routes/purchaseRoutes');
 const reportRoutes = require('./routes/reportRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const staffRoutes = require('./routes/staffRoutes');
 const supplierPaymentRoutes = require('./routes/supplierPaymentRoutes');
 const supplierRoutes = require('./routes/supplierRoutes');
 
@@ -45,20 +48,23 @@ function createApp() {
       },
     })
   );
-  app.use(express.json());
+  app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', app: 'FactoryLedger API' });
   });
 
+  app.use('/api/admin', adminRoutes);
   app.use('/api/auth', authRoutes);
   app.use('/api/bills', billRoutes);
   app.use('/api/customers', customerRoutes);
+  app.use('/api/expenses', expenseRoutes);
   app.use('/api/payments', paymentRoutes);
   app.use('/api/products', productRoutes);
   app.use('/api/purchases', purchaseRoutes);
   app.use('/api/reports', reportRoutes);
   app.use('/api/settings', settingsRoutes);
+  app.use('/api/staff', staffRoutes);
   app.use('/api/supplier-payments', supplierPaymentRoutes);
   app.use('/api/suppliers', supplierRoutes);
 

@@ -226,7 +226,7 @@ export function formatSlipRate(value) {
   });
 }
 
-export function extractPiecesPerPacket(unitSnapshot) {
+function extractPiecesPerPacket(unitSnapshot) {
   const match = String(unitSnapshot || '').match(/\d+/);
   return match ? Number(match[0]) : 0;
 }

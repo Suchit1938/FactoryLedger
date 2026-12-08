@@ -4,6 +4,13 @@ const Customer = require('../models/Customer');
 const { Product, rateModes } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
 const { getOrCreateSettings } = require('./settingsController');
+const { applyLocationDelta } = require('./productController');
+const { recordAudit } = require('../services/auditService');
+const {
+  getWhatsAppConfig,
+  isWhatsAppConfigured,
+  sendWhatsAppBill,
+} = require('../services/whatsappService');
 const { formatProductDisplayName } = require('../utils/productDisplay');
 const {
   dateRangeQuery,
@@ -19,10 +26,6 @@ const {
   requireObjectId,
 } = require('../utils/validation');
 
-function parseNonNegativeNumber(value, fieldName) {
-  return parseMoney(value, fieldName);
-}
-
 function parsePositiveNumber(value, fieldName) {
   const number = Number(value || 0);
 
@@ -33,10 +36,6 @@ function parsePositiveNumber(value, fieldName) {
   }
 
   return number;
-}
-
-function productDisplayName(product) {
-  return formatProductDisplayName(product);
 }
 
 function customerRateForProduct(customer, product) {
@@ -198,10 +197,10 @@ async function createBill(req, res, next) {
       const discount =
         req.body.discount === undefined
           ? settings.defaultDiscount
-          : parseNonNegativeNumber(req.body.discount, 'Discount');
+          : parseMoney(req.body.discount, 'Discount');
       const tax =
-        req.body.tax === undefined ? settings.defaultTax : parseNonNegativeNumber(req.body.tax, 'Tax');
-      const paidAmount = parseNonNegativeNumber(req.body.paidAmount, 'Paid amount');
+        req.body.tax === undefined ? settings.defaultTax : parseMoney(req.body.tax, 'Tax');
+      const paidAmount = parseMoney(req.body.paidAmount, 'Paid amount');
 
       if (rawItems.length === 0) {
         const error = new Error('At least one product is required');
@@ -255,14 +254,14 @@ async function createBill(req, res, next) {
               totalRequested > quantity
                 ? ` (${totalRequested} requested across bill lines)`
                 : '';
-            const error = new Error(`${productDisplayName(product)} has only ${product.currentStock} in stock${detail}`);
+            const error = new Error(`${formatProductDisplayName(product)} has only ${product.currentStock} in stock${detail}`);
             error.statusCode = 400;
             throw error;
           }
         }
 
         if (product.currentStock < quantity) {
-          const error = new Error(`${productDisplayName(product)} has only ${product.currentStock} in stock`);
+          const error = new Error(`${formatProductDisplayName(product)} has only ${product.currentStock} in stock`);
           error.statusCode = 400;
           throw error;
         }
@@ -293,7 +292,7 @@ async function createBill(req, res, next) {
         }
         if (comparableRate + 1e-8 < Number(product.rate || 0)) {
           const error = new Error(
-            `${productDisplayName(product)} billing rate cannot be less than base rate (${product.rate})`
+            `${formatProductDisplayName(product)} billing rate cannot be less than base rate (${product.rate})`
           );
           error.statusCode = 400;
           throw error;
@@ -310,13 +309,14 @@ async function createBill(req, res, next) {
         subtotal = roundMoney(subtotal + lineTotal);
         const previousStock = product.currentStock;
         const newStock = roundMoney(previousStock - quantity);
+        applyLocationDelta(product, rawItem.location || req.body.location, -quantity);
 
         product.currentStock = newStock;
         await product.save({ session });
 
         items.push({
           product: product._id,
-          productNameSnapshot: productDisplayName(product),
+          productNameSnapshot: formatProductDisplayName(product),
           categorySnapshot: product.category,
           varietySnapshot: product.variety || '',
           unitSnapshot: packagingSize > 0 ? `${packagingSize} pcs` : 'packet',
@@ -371,6 +371,8 @@ async function createBill(req, res, next) {
               logoUrl: settings.logoUrl,
               footerNote: settings.footerNote,
               billTitle: settings.billTitle,
+              upiId: settings.upiId || '',
+              bankDetails: settings.bankDetails || '',
             },
             items,
             subtotal,
@@ -447,6 +449,7 @@ async function cancelBill(req, res, next) {
 
         const previousStock = product.currentStock;
         const newStock = roundMoney(previousStock + Number(item.quantity || 0));
+        applyLocationDelta(product, 'Main Godown', Number(item.quantity || 0));
         product.currentStock = newStock;
         await product.save({ session });
 
@@ -482,6 +485,14 @@ async function cancelBill(req, res, next) {
       cancelledBill = bill;
     });
 
+    await recordAudit({
+      req,
+      action: 'bill_cancelled',
+      entityType: 'bill',
+      entityId: cancelledBill._id,
+      summary: `Cancelled bill ${cancelledBill.billNumber} (${cancelledBill.cancelReason})`,
+    });
+
     res.json({ bill: serializeBill(cancelledBill) });
   } catch (error) {
     next(error);
@@ -490,10 +501,66 @@ async function cancelBill(req, res, next) {
   }
 }
 
+async function getWhatsAppStatus(_req, res) {
+  const config = getWhatsAppConfig();
+  res.json({
+    configured: isWhatsAppConfigured(),
+    autoSendOnCreate: config.autoSendOnCreate,
+    hasTestRecipient: Boolean(config.testRecipient),
+    templateName: config.templateName || '',
+  });
+}
+
+async function sendBillWhatsApp(req, res, next) {
+  try {
+    const bill = await Bill.findById(requireObjectId(req.params.id, 'Bill id'));
+
+    if (!bill) {
+      const error = new Error('Bill not found');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (bill.status === 'cancelled') {
+      const error = new Error('Cancelled bills cannot be sent on WhatsApp');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const to = normalizeText(req.body?.to, 30, 'Recipient phone');
+    const mode = normalizeText(req.body?.mode, 20, 'Send mode');
+    const imageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl.trim() : '';
+
+    const result = await sendWhatsAppBill({
+      bill: serializeBill(bill),
+      to,
+      imageDataUrl,
+      mode,
+    });
+
+    await recordAudit({
+      req,
+      action: 'bill_whatsapp_sent',
+      entityType: 'bill',
+      entityId: bill._id,
+      summary: `Sent bill ${bill.billNumber} via WhatsApp (${result.mode}) to ${result.to}`,
+    });
+
+    res.json({
+      message: `Bill ${bill.billNumber} sent via WhatsApp to +${result.to}`,
+      ...result,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   cancelBill,
   createBill,
   getBill,
   getCustomerLastRates,
+  getWhatsAppStatus,
   listBills,
+  sendBillWhatsApp,
 };

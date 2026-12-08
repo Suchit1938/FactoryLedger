@@ -18,6 +18,16 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    role: {
+      type: String,
+      enum: ['owner', 'staff'],
+      required: true,
+      default: 'owner',
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
     lastLoginAt: {
       type: Date,
       default: null,

@@ -46,30 +46,32 @@ const BillSlip = React.forwardRef(function BillSlip({ bill }, ref) {
         </div>
       ) : null}
 
-      <table>
-        <thead>
-          <tr>
-            <th>Product</th>
-            <th>Pcs/Packet</th>
-            <th>Rate</th>
-            <th>Cartons</th>
-            <th>Packets/Carton</th>
-            <th>Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bill.items.map((item, index) => (
-            <tr key={`${item.product}-${item.unitSnapshot}-${index}`}>
-              <td>{item.productNameSnapshot}</td>
-              <td>{item.unitSnapshot || '-'}</td>
-              <td>{money(item.rateSnapshot)} / {item.rateModeSnapshot === 'piece' ? 'piece' : 'packet'}</td>
-              <td>{money(item.quantity)}</td>
-              <td>{money(item.packetCountPerCartonSnapshot || 1)}</td>
-              <td>{money(item.lineTotal)}</td>
+      <div className="slip-table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Pcs/Packet</th>
+              <th>Rate</th>
+              <th>Cartons</th>
+              <th>Packets/Carton</th>
+              <th>Total</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {bill.items.map((item, index) => (
+              <tr key={`${item.product}-${item.unitSnapshot}-${index}`}>
+                <td>{item.productNameSnapshot}</td>
+                <td>{item.unitSnapshot || '-'}</td>
+                <td>{money(item.rateSnapshot)} / {item.rateModeSnapshot === 'piece' ? 'piece' : 'packet'}</td>
+                <td>{money(item.quantity)}</td>
+                <td>{money(item.packetCountPerCartonSnapshot || 1)}</td>
+                <td>{money(item.lineTotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <div className="bill-totals">
         <span>Subtotal</span>
@@ -85,6 +87,14 @@ const BillSlip = React.forwardRef(function BillSlip({ bill }, ref) {
         <span>Due</span>
         <strong>{money(bill.dueAmount)}</strong>
       </div>
+
+      {company.upiId || company.bankDetails ? (
+        <div className="bill-party">
+          <span>Payment Details</span>
+          {company.upiId ? <strong>UPI: {company.upiId}</strong> : null}
+          {company.bankDetails ? <p>{company.bankDetails}</p> : null}
+        </div>
+      ) : null}
 
       {company.footerNote ? <p className="bill-footer-note">{company.footerNote}</p> : null}
     </section>

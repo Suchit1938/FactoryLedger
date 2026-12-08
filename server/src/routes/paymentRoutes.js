@@ -8,7 +8,7 @@ router.use(requireAuth);
 
 router.get('/', listPayments);
 router.post('/', createPayment);
-router.patch('/:id/reverse', reversePayment);
+router.patch('/:id/reverse', requireAuth.requireOwner, reversePayment);
 router.get('/dues', listDues);
 
 module.exports = router;

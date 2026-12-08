@@ -45,6 +45,26 @@ const settingsSchema = new mongoose.Schema(
       trim: true,
       default: 'Paper Tea Cup Bill',
     },
+    upiId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    bankDetails: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    monthlyWarehouseRent: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    warehouseLocations: {
+      type: [String],
+      default: () => ['Main Godown'],
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

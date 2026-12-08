@@ -17,6 +17,7 @@ const emptyCustomerForm = {
   phone: '',
   address: '',
   openingDue: '0',
+  creditLimit: '0',
   notes: '',
   rateOverrides: [],
 };
@@ -38,6 +39,10 @@ function validateCustomerFields(form, cupSizesByCategory, productsById, quick = 
 
   if (!isNonNegativeMoney(form.openingDue)) {
     errors.openingDue = 'Opening due must be a non-negative amount with at most 2 decimal places';
+  }
+
+  if (!isNonNegativeMoney(form.creditLimit === '' ? 0 : form.creditLimit)) {
+    errors.creditLimit = 'Credit limit must be 0 or greater with at most 2 decimal places';
   }
 
   if (form.address.length > 500) {
@@ -124,6 +129,7 @@ function CustomerForm({ customer, onCancel, onSaved, products = [], quick = fals
           phone: customer.phone,
           address: customer.address || '',
           openingDue: String(customer.openingDue || 0),
+          creditLimit: String(customer.creditLimit || 0),
           notes: customer.notes || '',
           rateOverrides: (customer.rateOverrides || []).map((rateOverride) => ({
             product: rateOverride.product || '',
@@ -239,6 +245,7 @@ function CustomerForm({ customer, onCancel, onSaved, products = [], quick = fals
       name: true,
       phone: true,
       openingDue: true,
+      creditLimit: true,
       address: true,
       notes: true,
       ...Object.fromEntries(
@@ -276,6 +283,7 @@ function CustomerForm({ customer, onCancel, onSaved, products = [], quick = fals
         ...(quick
           ? {}
           : {
+              creditLimit: Number(form.creditLimit || 0),
               rateOverrides: activeOverrides.map((rateOverride) => ({
                 product: rateOverride.category === 'plastics' ? rateOverride.product : undefined,
                 category: rateOverride.category,
@@ -381,6 +389,25 @@ function CustomerForm({ customer, onCancel, onSaved, products = [], quick = fals
             </small>
             <FieldError id={`${idPrefix}-opening-due-error`} message={touchedError(fieldErrors, touched, 'openingDue')} />
           </label>
+
+          {!quick ? (
+            <label>
+              Credit Limit (0 = No limit)
+              <input
+                min="0"
+                name="creditLimit"
+                onBlur={touchField}
+                onChange={updateField}
+                placeholder="0.00"
+                step="0.01"
+                type="number"
+                value={form.creditLimit ?? '0'}
+                {...fieldProps(touchedError(fieldErrors, touched, 'creditLimit'), `${idPrefix}-credit-limit-error`)}
+              />
+              <small className="field-hint">Shows a warning during billing if total due exceeds this limit.</small>
+              <FieldError id={`${idPrefix}-credit-limit-error`} message={touchedError(fieldErrors, touched, 'creditLimit')} />
+            </label>
+          ) : null}
         </div>
 
         {!quick ? (

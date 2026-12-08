@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
-import { Copy, Download, FileText, MessageCircle, Printer } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Copy, Download, ExternalLink, FileText, MessageCircle, Printer } from 'lucide-react';
+import { billApi } from '../services/api.js';
 import BillSlip from './BillSlip.jsx';
 import CustomerBillSlip from './CustomerBillSlip.jsx';
 import { useToast } from './ToastProvider.jsx';
@@ -8,13 +9,100 @@ import {
   copyBillImageToClipboard,
   downloadBillPdf,
   downloadBillPng,
+  exportElementToPngDataUrl,
 } from '../utils/billExport.js';
 
-function BillSlipViewer({ bill, extraActions = null, beforeSlip = null }) {
+function BillSlipViewer({ bill, extraActions = null, beforeSlip = null, autoSendKey = '' }) {
   const toast = useToast();
   const slipRef = useRef(null);
+  const autoSentKeyRef = useRef('');
   const [slipMode, setSlipMode] = useState('customer');
   const [busyAction, setBusyAction] = useState('');
+  const [whatsappConfigured, setWhatsappConfigured] = useState(false);
+  const [recipientPhone, setRecipientPhone] = useState(bill?.customerPhoneSnapshot || '');
+
+  useEffect(() => {
+    setRecipientPhone(bill?.customerPhoneSnapshot || '');
+  }, [bill?.id, bill?.customerPhoneSnapshot]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadWhatsAppStatus() {
+      if (typeof billApi?.whatsappStatus !== 'function') {
+        return;
+      }
+
+      try {
+        const status = await billApi.whatsappStatus();
+        if (active) {
+          setWhatsappConfigured(Boolean(status?.configured));
+        }
+      } catch (_error) {
+        if (active) {
+          setWhatsappConfigured(false);
+        }
+      }
+    }
+
+    loadWhatsAppStatus();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function sendViaWhatsAppApi(targetPhone) {
+    if (typeof billApi?.sendWhatsApp !== 'function' || !bill?.id) {
+      return false;
+    }
+
+    setBusyAction('whatsapp');
+    try {
+      let imageDataUrl = '';
+      try {
+        imageDataUrl = await exportElementToPngDataUrl(slipRef.current);
+      } catch (_error) {
+        imageDataUrl = '';
+      }
+
+      const result = await billApi.sendWhatsApp(bill.id, {
+        to: String(targetPhone || '').trim(),
+        imageDataUrl,
+      });
+      toast.success(result?.message || 'Bill sent via WhatsApp.');
+      return true;
+    } catch (error) {
+      const apiMessage = error?.response?.data?.message || error?.message || 'Unable to send bill on WhatsApp';
+      toast.error(apiMessage);
+      return false;
+    } finally {
+      setBusyAction('');
+    }
+  }
+
+  useEffect(() => {
+    if (
+      !autoSendKey ||
+      !whatsappConfigured ||
+      !bill?.id ||
+      autoSentKeyRef.current === autoSendKey
+    ) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (autoSentKeyRef.current === autoSendKey) {
+        return;
+      }
+      autoSentKeyRef.current = autoSendKey;
+      sendViaWhatsAppApi(bill.customerPhoneSnapshot || recipientPhone);
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [autoSendKey, whatsappConfigured, bill?.id]);
 
   if (!bill) {
     return null;
@@ -38,12 +126,7 @@ function BillSlipViewer({ bill, extraActions = null, beforeSlip = null }) {
     }
   }
 
-  async function handleWhatsAppSend() {
-    if (busyAction) {
-      return;
-    }
-
-    setBusyAction('whatsapp');
+  async function handleManualWhatsAppShare() {
     let imageCopied = false;
 
     try {
@@ -53,7 +136,10 @@ function BillSlipViewer({ bill, extraActions = null, beforeSlip = null }) {
       imageCopied = false;
     }
 
-    const url = buildWhatsAppShareUrl(bill);
+    const url = buildWhatsAppShareUrl({
+      ...bill,
+      customerPhoneSnapshot: recipientPhone || bill.customerPhoneSnapshot,
+    });
     window.open(url, '_blank', 'noopener,noreferrer');
 
     if (imageCopied) {
@@ -61,8 +147,24 @@ function BillSlipViewer({ bill, extraActions = null, beforeSlip = null }) {
     } else {
       toast.info('Opening WhatsApp with bill summary.');
     }
+  }
 
-    setBusyAction('');
+  async function handleWhatsAppSend() {
+    if (busyAction) {
+      return;
+    }
+
+    if (whatsappConfigured && typeof billApi?.sendWhatsApp === 'function' && bill.id) {
+      await sendViaWhatsAppApi(recipientPhone);
+      return;
+    }
+
+    setBusyAction('whatsapp');
+    try {
+      await handleManualWhatsAppShare();
+    } finally {
+      setBusyAction('');
+    }
   }
 
   return (
@@ -141,7 +243,7 @@ function BillSlipViewer({ bill, extraActions = null, beforeSlip = null }) {
             onClick={handleWhatsAppSend}
           >
             <MessageCircle size={16} aria-hidden="true" />
-            WhatsApp
+            {busyAction === 'whatsapp' ? 'Sending...' : 'WhatsApp'}
           </button>
 
           <button
@@ -158,6 +260,31 @@ function BillSlipViewer({ bill, extraActions = null, beforeSlip = null }) {
 
           {extraActions}
         </div>
+
+        {whatsappConfigured ? (
+          <div className="whatsapp-api-bar print-hidden">
+            <span className="whatsapp-api-badge">API Ready</span>
+            <label className="whatsapp-api-recipient">
+              <span>Send to</span>
+              <input
+                aria-label="Recipient phone number"
+                placeholder="Customer or test phone (e.g. 9876543210)"
+                type="tel"
+                value={recipientPhone}
+                onChange={(event) => setRecipientPhone(event.target.value)}
+              />
+            </label>
+            <button
+              className="btn-with-icon whatsapp-manual-link"
+              disabled={Boolean(busyAction)}
+              type="button"
+              onClick={() => runExport('manual-share', handleManualWhatsAppShare)}
+            >
+              <ExternalLink size={14} aria-hidden="true" />
+              Manual Link
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {beforeSlip}

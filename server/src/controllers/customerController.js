@@ -3,6 +3,7 @@ const Bill = require('../models/Bill');
 const Payment = require('../models/Payment');
 const { Product, rateModes } = require('../models/Product');
 const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
+const { buildPartyStatement } = require('../services/partyStatementService');
 const {
   buildPartyListQuery,
   ensureUniquePartyPhone,
@@ -16,14 +17,6 @@ const {
   requireObjectId,
 } = require('../utils/validation');
 
-function parseAmount(value, fieldName) {
-  return parseMoney(value, fieldName);
-}
-
-function productDisplayName(product) {
-  return formatProductDisplayName(product);
-}
-
 function serializeCustomer(customer, summary = {}) {
   return {
     id: customer._id.toString(),
@@ -32,6 +25,9 @@ function serializeCustomer(customer, summary = {}) {
     address: customer.address,
     openingDue: customer.openingDue,
     currentDue: customer.currentDue,
+    creditLimit: customer.creditLimit || 0,
+    followUpDate: customer.followUpDate || null,
+    followUpNote: customer.followUpNote || '',
     notes: customer.notes,
     rateOverrides: (customer.rateOverrides || []).map((rateOverride) => ({
       product: rateOverride.product?.toString?.() || (rateOverride.product ? String(rateOverride.product) : ''),
@@ -120,7 +116,7 @@ async function buildRateOverrides(rawRateOverrides) {
 
     return {
       product: product?._id,
-      productNameSnapshot: product ? productDisplayName(product) : '',
+      productNameSnapshot: product ? formatProductDisplayName(product) : '',
       category,
       categoryLabelSnapshot: toTitleCase(category),
       variety,
@@ -148,7 +144,11 @@ async function buildCustomerPayload(body, userId, existingCustomer) {
 
   const openingDue = existingCustomer
     ? existingCustomer.openingDue
-    : parseAmount(body.openingDue, 'Opening due');
+    : parseMoney(body.openingDue, 'Opening due');
+  const creditLimit =
+    body.creditLimit === undefined
+      ? existingCustomer?.creditLimit || 0
+      : parseMoney(body.creditLimit, 'Credit limit');
 
   return {
     name,
@@ -156,6 +156,7 @@ async function buildCustomerPayload(body, userId, existingCustomer) {
     address: normalizeText(body.address, 500, 'Address'),
     openingDue,
     currentDue: existingCustomer ? existingCustomer.currentDue : openingDue,
+    creditLimit,
     notes: normalizeText(body.notes, 500, 'Notes'),
     rateOverrides:
       body.rateOverrides === undefined && existingCustomer
@@ -163,10 +164,6 @@ async function buildCustomerPayload(body, userId, existingCustomer) {
         : await buildRateOverrides(body.rateOverrides),
     createdBy: userId,
   };
-}
-
-async function ensureUniquePhone(phone, excludedId) {
-  return ensureUniquePartyPhone(Customer, 'customer', phone, excludedId);
 }
 
 async function listCustomers(req, res, next) {
@@ -207,7 +204,7 @@ async function getCustomer(req, res, next) {
 async function createCustomer(req, res, next) {
   try {
     const payload = await buildCustomerPayload(req.body, req.user._id);
-    await ensureUniquePhone(payload.phone);
+    await ensureUniquePartyPhone(Customer, 'customer', payload.phone);
 
     const customer = await Customer.create(payload);
     res.status(201).json({ customer: serializeCustomer(customer) });
@@ -225,12 +222,13 @@ async function updateCustomer(req, res, next) {
     }
 
     const payload = await buildCustomerPayload(req.body, req.user._id, customer);
-    await ensureUniquePhone(payload.phone, customer._id);
+    await ensureUniquePartyPhone(Customer, 'customer', payload.phone, customer._id);
 
     customer.name = payload.name;
     customer.phone = payload.phone;
     customer.address = payload.address;
     customer.openingDue = payload.openingDue;
+    customer.creditLimit = payload.creditLimit;
     customer.notes = payload.notes;
     customer.rateOverrides = payload.rateOverrides;
 
@@ -258,10 +256,66 @@ async function deactivateCustomer(req, res, next) {
   }
 }
 
+async function getCustomerStatement(req, res, next) {
+  try {
+    const customer = await Customer.findById(requireObjectId(req.params.id, 'Customer id'));
+
+    if (!customer) {
+      return res.status(404).json({ message: 'Customer not found' });
+    }
+
+    const statement = await buildPartyStatement({
+      party: customer,
+      partyType: 'customer',
+      DocModel: Bill,
+      PaymentModel: Payment,
+      partyField: 'customer',
+      docNumberField: 'billNumber',
+      allocationDocNumberField: 'billNumberSnapshot',
+      query: req.query,
+    });
+
+    res.json({ statement });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function updateCustomerFollowUp(req, res, next) {
+  try {
+    const customer = await Customer.findById(requireObjectId(req.params.id, 'Customer id'));
+
+    if (!customer) {
+      return res.status(404).json({ message: 'Customer not found' });
+    }
+
+    if (req.body.followUpDate) {
+      const parsed = new Date(req.body.followUpDate);
+      if (Number.isNaN(parsed.getTime())) {
+        const error = new Error('Follow-up date is invalid');
+        error.statusCode = 400;
+        throw error;
+      }
+      customer.followUpDate = parsed;
+    } else {
+      customer.followUpDate = null;
+    }
+
+    customer.followUpNote = normalizeText(req.body.followUpNote, 300, 'Follow-up note');
+    await customer.save();
+
+    res.json({ customer: serializeCustomer(customer) });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   createCustomer,
   deactivateCustomer,
   getCustomer,
+  getCustomerStatement,
   listCustomers,
   updateCustomer,
+  updateCustomerFollowUp,
 };
