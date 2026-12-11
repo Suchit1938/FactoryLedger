@@ -46,6 +46,8 @@ function serializeSettings(settings) {
     upiId: settings.upiId || '',
     bankDetails: settings.bankDetails || '',
     monthlyWarehouseRent: settings.monthlyWarehouseRent || 0,
+    openingCashBalance: settings.openingCashBalance || 0,
+    openingBankBalance: settings.openingBankBalance || 0,
     warehouseLocations: locations,
     updatedAt: settings.updatedAt,
   };
@@ -88,6 +90,18 @@ async function updateSettings(req, res, next) {
       settings.monthlyWarehouseRent = parseMoney(
         req.body.monthlyWarehouseRent,
         'Monthly warehouse rent'
+      );
+    }
+    if (req.body.openingCashBalance !== undefined) {
+      settings.openingCashBalance = parseMoney(
+        req.body.openingCashBalance,
+        'Opening cash balance'
+      );
+    }
+    if (req.body.openingBankBalance !== undefined) {
+      settings.openingBankBalance = parseMoney(
+        req.body.openingBankBalance,
+        'Opening bank balance'
       );
     }
     if (req.body.warehouseLocations !== undefined) {

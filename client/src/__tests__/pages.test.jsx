@@ -8,6 +8,7 @@ import AppLayout from '../components/AppLayout.jsx';
 import ToastProvider from '../components/ToastProvider.jsx';
 import BillHistory from '../pages/BillHistory.jsx';
 import Customers from '../pages/Customers.jsx';
+import DailyRegister from '../pages/DailyRegister.jsx';
 import Dashboard from '../pages/Dashboard.jsx';
 import Dues from '../pages/Dues.jsx';
 import Expenses from '../pages/Expenses.jsx';
@@ -44,6 +45,7 @@ const mockPaymentsCreate = vi.fn();
 const mockPaymentsReverse = vi.fn();
 const mockPaymentsDues = vi.fn();
 const mockReportDashboard = vi.fn();
+const mockReportDailyRegister = vi.fn();
 const mockReportSales = vi.fn();
 const mockReportPurchases = vi.fn();
 const mockReportSupplierDues = vi.fn();
@@ -107,6 +109,7 @@ vi.mock('../services/api', () => ({
   },
   reportApi: {
     dashboard: (...args) => mockReportDashboard(...args),
+    dailyRegister: (...args) => mockReportDailyRegister(...args),
     sales: (...args) => mockReportSales(...args),
     purchases: (...args) => mockReportPurchases(...args),
     customerDues: vi.fn(),
@@ -412,7 +415,7 @@ describe('Core pages behavior and GST removal', () => {
     expect(mockReportSales).not.toHaveBeenCalled();
   });
 
-  it('Sidebar switcher toggles between Sales and Purchases navigation items', async () => {
+  it('Upper navigation bar renders top links, opens dropdowns on hover and click, and supports mobile drawer', async () => {
     const user = userEvent.setup();
     localStorage.clear();
     render(
@@ -425,15 +428,35 @@ describe('Core pages behavior and GST removal', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByRole('link', { name: 'Customers' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Suppliers' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Daily Register' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New Bill' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Stock' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Purchases' }));
+    // Hover opens Sales dropdown automatically without clicking
+    await user.hover(screen.getByRole('button', { name: 'Sales' }));
+    expect(screen.getByRole('menuitem', { name: 'Customers' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Customer Dues' })).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'Suppliers' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'New Purchase' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Customers' })).not.toBeInTheDocument();
+    // Hovering onto Purchases switches dropdown automatically
+    await user.hover(screen.getByRole('button', { name: 'Purchases' }));
+    expect(screen.getByRole('menuitem', { name: 'Suppliers' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'New Purchase' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Customers' })).not.toBeInTheDocument();
 
+    // Unhovering closes dropdown after brief grace period
+    await user.unhover(screen.getByRole('button', { name: 'Purchases' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('menuitem', { name: 'Suppliers' })).not.toBeInTheDocument();
+    });
+
+    // Click still opens Accounts dropdown and Escape closes it
+    await user.click(screen.getByRole('button', { name: 'Accounts' }));
+    expect(screen.getByRole('menuitem', { name: 'Expenses & Rent' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menuitem', { name: 'Expenses & Rent' })).not.toBeInTheDocument();
+
+    // Mobile drawer toggle
     const menuButton = screen.getByRole('button', { name: 'Open navigation menu' });
     expect(menuButton).toHaveAttribute('aria-expanded', 'false');
     await user.click(menuButton);
@@ -1676,6 +1699,156 @@ describe('Core pages behavior and GST removal', () => {
     await waitFor(() => {
       expect(screen.getByText('One-Click Full JSON Backup')).toBeInTheDocument();
       expect(screen.getByText('Logged warehouse rent')).toBeInTheDocument();
+    });
+  });
+
+  it('DailyRegister renders Cashbook balances, filters register entries, logs quick expense, and updates opening balances', async () => {
+    const user = userEvent.setup();
+    mockSettingsGet.mockResolvedValue({
+      settings: {
+        companyName: 'CupWorks',
+        openingCashBalance: 1000,
+        openingBankBalance: 2500,
+      },
+    });
+    mockReportDailyRegister.mockResolvedValue({
+      isOwner: true,
+      summary: {
+        entryCount: 3,
+        billsCount: 1,
+        salesTotal: 1200,
+        salesDueAdded: 700,
+        paymentsInCount: 1,
+        purchasesCount: 0,
+        purchasesTotal: 0,
+        expensesCount: 1,
+        expensesTotal: 150,
+      },
+      cashbook: {
+        cashIn: 500,
+        cashOut: 150,
+        netCash: 350,
+        bankIn: 400,
+        bankOut: 0,
+        netBank: 400,
+        moneyInTotal: 900,
+        moneyOutTotal: 150,
+        netCashflow: 750,
+        openingCash: 1000,
+        openingBank: 2500,
+        closingCash: 1350,
+        closingBank: 2900,
+        baseOpeningCash: 1000,
+        baseOpeningBank: 2500,
+        byMethod: [
+          { method: 'cash', label: 'Cash', moneyIn: 500, moneyOut: 150, net: 350 },
+          { method: 'upi', label: 'UPI', moneyIn: 400, moneyOut: 0, net: 400 },
+        ],
+      },
+      entries: [
+        {
+          id: 'bill-b1',
+          entityId: 'b1',
+          entryType: 'bill',
+          typeLabel: 'Sale Bill',
+          date: '2026-12-09T09:30:00.000Z',
+          reference: 'FL-00090',
+          partyName: 'Sharma Traders',
+          summary: '2 items',
+          docTotal: 1200,
+          dueAmount: 700,
+          moneyIn: 500,
+          moneyOut: 0,
+          method: 'cash',
+          status: 'partial',
+        },
+        {
+          id: 'payment-p1',
+          entityId: 'p1',
+          entryType: 'payment',
+          typeLabel: 'Payment In',
+          date: '2026-12-09T10:15:00.000Z',
+          reference: 'FL-00080',
+          partyName: 'Gupta Tea Stall',
+          summary: 'UPI collection',
+          docTotal: 400,
+          dueAmount: 0,
+          moneyIn: 400,
+          moneyOut: 0,
+          method: 'upi',
+          status: 'active',
+        },
+        {
+          id: 'expense-e1',
+          entityId: 'e1',
+          entryType: 'expense',
+          typeLabel: 'Expense',
+          date: '2026-12-09T11:00:00.000Z',
+          reference: 'Transport / Freight',
+          partyName: 'Auto Freight',
+          summary: 'Factory dispatch',
+          docTotal: 150,
+          dueAmount: 0,
+          moneyIn: 0,
+          moneyOut: 150,
+          method: 'cash',
+          status: 'active',
+        },
+      ],
+    });
+    mockExpenseCreate.mockResolvedValue({ expense: { id: 'e2' } });
+    mockSettingsUpdate.mockResolvedValue({ settings: { openingCashBalance: 2000, openingBankBalance: 3000 } });
+
+    renderWithProviders(<DailyRegister />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Cash in Hand (Galla)')).toBeInTheDocument();
+      expect(screen.getByText('1,350.00')).toBeInTheDocument();
+      expect(screen.getByText('2,900.00')).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Sharma Traders')).toBeInTheDocument();
+    expect(screen.getByText('Gupta Tea Stall')).toBeInTheDocument();
+    expect(screen.getByText('Auto Freight')).toBeInTheDocument();
+
+    // Filter to Payments In tab
+    await user.click(screen.getByRole('tab', { name: 'Payments In' }));
+    expect(screen.getByText('Gupta Tea Stall')).toBeInTheDocument();
+    expect(screen.queryByText('Sharma Traders')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(screen.getByText('Sharma Traders')).toBeInTheDocument();
+
+    // Quick Expense modal
+    await user.click(screen.getByRole('button', { name: /Quick Expense/i }));
+    await user.type(screen.getByLabelText(/Expense Title/i), 'Tea & Snacks');
+    await user.type(screen.getByLabelText(/^Amount$/i), '85');
+    await user.click(screen.getByRole('button', { name: 'Save expense' }));
+
+    await waitFor(() => {
+      expect(mockExpenseCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Tea & Snacks',
+          amount: 85,
+          method: 'cash',
+        })
+      );
+    });
+
+    // Opening Balances modal
+    await user.click(screen.getByRole('button', { name: /Opening Balances/i }));
+    const openCashInput = screen.getByLabelText(/Opening Cash Balance/i);
+    await user.clear(openCashInput);
+    await user.type(openCashInput, '2000');
+    await user.click(screen.getByRole('button', { name: 'Save opening balances' }));
+
+    await waitFor(() => {
+      expect(mockSettingsUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          openingCashBalance: 2000,
+          openingBankBalance: 2500,
+        })
+      );
     });
   });
 });

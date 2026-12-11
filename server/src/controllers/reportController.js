@@ -7,6 +7,7 @@ const { Product } = require('../models/Product');
 const { StockMovement } = require('../models/StockMovement');
 const { Supplier } = require('../models/Supplier');
 const { categoryLabels, summarizeExpenses } = require('./expenseController');
+const { buildDailyRegister } = require('../services/dailyRegisterService');
 const { computeProductCostMap, computeProductInsights } = require('../services/inventoryValuationService');
 const { formatProductDisplayName, toTitleCase } = require('../utils/productDisplay');
 const { roundMoney } = require('../utils/controllerHelpers');
@@ -669,8 +670,20 @@ async function getExpensesReport(req, res, next) {
   }
 }
 
+async function getDailyRegister(req, res, next) {
+  try {
+    const { from, to } = parseDateRange(req.query);
+    const isOwner = (req.user?.role || 'owner') === 'owner';
+    const data = await buildDailyRegister({ from, to, isOwner });
+    res.json(data);
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   getCustomerDuesReport,
+  getDailyRegister,
   getDashboard,
   getExpensesReport,
   getLowStockReport,

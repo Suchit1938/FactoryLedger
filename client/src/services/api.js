@@ -151,6 +151,10 @@ export const reportApi = {
     const response = await api.get('/reports/dashboard');
     return response.data;
   },
+  async dailyRegister(params = {}) {
+    const response = await api.get('/reports/daily-register', { params });
+    return response.data;
+  },
   async sales(params = {}) {
     const response = await api.get('/reports/sales', { params });
     return response.data;

@@ -61,6 +61,18 @@ const settingsSchema = new mongoose.Schema(
       default: 0,
       min: 0,
     },
+    openingCashBalance: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    openingBankBalance: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
     warehouseLocations: {
       type: [String],
       default: () => ['Main Godown'],

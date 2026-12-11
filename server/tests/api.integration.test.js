@@ -1011,3 +1011,132 @@ test('Warehouse rent, expenses, net profit balance, godowns, physical count, cre
   assert.ok(logs.body.logs.some((log) => log.action === 'backup_exported'));
   assert.ok(logs.body.logs.some((log) => log.action === 'warehouse_rent_logged'));
 });
+
+test('daily register and cashbook reconcile bills, payments, purchases, expenses, and staff scoping', async () => {
+  // Set starting opening cash & bank balances
+  const settingsRes = await request(app)
+    .put('/api/settings')
+    .set('Authorization', authHeader)
+    .send({
+      companyName: 'CupWorks India',
+      defaultTax: 0,
+      defaultDiscount: 0,
+      openingCashBalance: 1000,
+      openingBankBalance: 5000,
+    });
+  assert.equal(settingsRes.status, 200);
+  assert.equal(settingsRes.body.settings.openingCashBalance, 1000);
+  assert.equal(settingsRes.body.settings.openingBankBalance, 5000);
+
+  const productRes = await createProduct({ currentStock: 50, rate: 50 });
+  const productId = productRes.body.product.id;
+  const customerRes = await createCustomer({ phone: '9876543999' });
+  const customerId = customerRes.body.customer.id;
+  const supplierRes = await request(app)
+    .post('/api/suppliers')
+    .set('Authorization', authHeader)
+    .send({ name: 'Reel Mills', phone: '9876501122' });
+  const supplierId = supplierRes.body.supplier.id;
+
+  // Create a bill with 200 paid at counter (cash) and 300 due
+  const billRes = await request(app)
+    .post('/api/bills')
+    .set('Authorization', authHeader)
+    .send({
+      customer: customerId,
+      items: [{ product: productId, quantity: 10, rate: 50, rateMode: 'packet' }],
+      paidAmount: 200,
+    });
+  assert.equal(billRes.status, 201);
+  const billId = billRes.body.bill.id;
+
+  // Later customer pays remaining 300 via UPI (must not double-count the 200 paid at creation)
+  const payRes = await request(app)
+    .post('/api/payments')
+    .set('Authorization', authHeader)
+    .send({ customer: customerId, bill: billId, amount: 300, method: 'upi' });
+  assert.equal(payRes.status, 201);
+
+  // Purchase with 150 paid at creation (cash), plus 100 supplier payment via bank
+  const purchaseRes = await request(app)
+    .post('/api/purchases')
+    .set('Authorization', authHeader)
+    .send({
+      supplier: supplierId,
+      items: [{ product: productId, quantity: 5, rate: 80, rateMode: 'carton' }],
+      paidAmount: 150,
+    });
+  assert.equal(purchaseRes.status, 201);
+  const purchaseId = purchaseRes.body.purchase.id;
+
+  const spRes = await request(app)
+    .post('/api/supplier-payments')
+    .set('Authorization', authHeader)
+    .send({ supplier: supplierId, purchase: purchaseId, amount: 100, method: 'bank' });
+  assert.equal(spRes.status, 201);
+
+  // Cash expense 40 + UPI expense 60
+  const expCash = await request(app)
+    .post('/api/expenses')
+    .set('Authorization', authHeader)
+    .send({ title: 'Loader Chai', category: 'other', amount: 40, method: 'cash' });
+  assert.equal(expCash.status, 201);
+
+  const expUpi = await request(app)
+    .post('/api/expenses')
+    .set('Authorization', authHeader)
+    .send({ title: 'Auto Freight', category: 'transport', amount: 60, method: 'upi' });
+  assert.equal(expUpi.status, 201);
+
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const registerRes = await request(app)
+    .get(`/api/reports/daily-register?from=${today}&to=${today}`)
+    .set('Authorization', authHeader);
+  assert.equal(registerRes.status, 200);
+
+  const { cashbook, summary, entries } = registerRes.body;
+  // Cash: +200 (bill at creation) -150 (purchase at creation) -40 (cash expense) = +10 net -> closing 1010
+  assert.equal(cashbook.cashIn, 200);
+  assert.equal(cashbook.cashOut, 190);
+  assert.equal(cashbook.netCash, 10);
+  assert.equal(cashbook.openingCash, 1000);
+  assert.equal(cashbook.closingCash, 1010);
+
+  // Bank/UPI: +300 (UPI payment) -100 (bank supplier payment) -60 (UPI expense) = +140 net -> closing 5140
+  assert.equal(cashbook.bankIn, 300);
+  assert.equal(cashbook.bankOut, 160);
+  assert.equal(cashbook.netBank, 140);
+  assert.equal(cashbook.openingBank, 5000);
+  assert.equal(cashbook.closingBank, 5140);
+
+  assert.equal(summary.billsCount, 1);
+  assert.equal(summary.salesTotal, 500);
+  assert.equal(summary.purchasesCount, 1);
+  assert.equal(summary.expensesCount, 2);
+  assert.equal(entries.length, 6);
+
+  // Verify staff role only sees sales & collections, never purchases/expenses/opening balances
+  const staffCreate = await request(app)
+    .post('/api/staff')
+    .set('Authorization', authHeader)
+    .send({ name: 'Register Staff', email: 'regstaff@test.local', password: 'Password123!' });
+  assert.equal(staffCreate.status, 201);
+
+  const staffLogin = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'regstaff@test.local', password: 'Password123!' });
+  const staffHeader = `Bearer ${staffLogin.body.token}`;
+
+  const staffRegister = await request(app)
+    .get(`/api/reports/daily-register?from=${today}&to=${today}`)
+    .set('Authorization', staffHeader);
+  assert.equal(staffRegister.status, 200);
+  assert.equal(staffRegister.body.isOwner, false);
+  assert.equal(staffRegister.body.cashbook.cashIn, 200);
+  assert.equal(staffRegister.body.cashbook.bankIn, 300);
+  assert.equal(staffRegister.body.cashbook.cashOut, 0);
+  assert.equal(staffRegister.body.cashbook.openingCash, null);
+  assert.equal(staffRegister.body.entries.length, 2);
+  assert.ok(staffRegister.body.entries.every((e) => e.entryType === 'bill' || e.entryType === 'payment'));
+});

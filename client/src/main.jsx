@@ -9,6 +9,7 @@ import AppLayout from './components/AppLayout.jsx';
 import ToastProvider from './components/ToastProvider.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import BillHistory from './pages/BillHistory.jsx';
+import DailyRegister from './pages/DailyRegister.jsx';
 import Dues from './pages/Dues.jsx';
 import Expenses from './pages/Expenses.jsx';
 import Login from './pages/Login.jsx';
@@ -23,6 +24,9 @@ import Settings from './pages/Settings.jsx';
 import SupplierDues from './pages/SupplierDues.jsx';
 import SupplierPayments from './pages/SupplierPayments.jsx';
 import Suppliers from './pages/Suppliers.jsx';
+import { registerServiceWorker } from './utils/pwa.js';
+
+registerServiceWorker();
 
 function App() {
   return (
@@ -35,6 +39,7 @@ function App() {
               <Route element={<AppLayout />}>
                 <Route index element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/daily-register" element={<DailyRegister />} />
                 <Route path="/customers" element={<Customers />} />
                 <Route path="/inventory" element={<Inventory />} />
                 <Route path="/new-bill" element={<NewBill />} />

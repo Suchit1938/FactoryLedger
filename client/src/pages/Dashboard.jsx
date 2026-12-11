@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
+  BookOpen,
   Boxes,
   FilePlus2,
   PackagePlus,
@@ -431,6 +432,10 @@ function Dashboard() {
           <Link to="/payments">
             <WalletCards size={18} />
             Payment in
+          </Link>
+          <Link className="hero-action-secondary" to="/daily-register">
+            <BookOpen size={18} />
+            Daily register
           </Link>
           {isOwner ? (
             <Link className="hero-action-secondary" to="/new-purchase">

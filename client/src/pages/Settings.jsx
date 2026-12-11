@@ -23,6 +23,8 @@ const emptySettings = {
   upiId: '',
   bankDetails: '',
   monthlyWarehouseRent: '0',
+  openingCashBalance: '0',
+  openingBankBalance: '0',
   warehouseLocationsText: 'Main Godown',
 };
 
@@ -57,6 +59,14 @@ function validateSettingsFields(form) {
 
   if (!isNonNegativeMoney(form.monthlyWarehouseRent === '' ? 0 : form.monthlyWarehouseRent)) {
     errors.monthlyWarehouseRent = 'Monthly warehouse rent must be 0 or greater with at most 2 decimal places';
+  }
+
+  if (!isNonNegativeMoney(form.openingCashBalance === '' ? 0 : form.openingCashBalance)) {
+    errors.openingCashBalance = 'Opening cash balance must be 0 or greater with at most 2 decimal places';
+  }
+
+  if (!isNonNegativeMoney(form.openingBankBalance === '' ? 0 : form.openingBankBalance)) {
+    errors.openingBankBalance = 'Opening bank balance must be 0 or greater with at most 2 decimal places';
   }
 
   if (form.upiId.length > 100) {
@@ -122,6 +132,8 @@ function Settings() {
           upiId: s.upiId || '',
           bankDetails: s.bankDetails || '',
           monthlyWarehouseRent: String(s.monthlyWarehouseRent || 0),
+          openingCashBalance: String(s.openingCashBalance || 0),
+          openingBankBalance: String(s.openingBankBalance || 0),
           warehouseLocationsText: (s.warehouseLocations?.length ? s.warehouseLocations : ['Main Godown']).join(', '),
         });
       } catch (apiError) {
@@ -265,6 +277,8 @@ function Settings() {
         defaultTax: Number(form.defaultTax || 0),
         defaultDiscount: Number(form.defaultDiscount || 0),
         monthlyWarehouseRent: Number(form.monthlyWarehouseRent || 0),
+        openingCashBalance: Number(form.openingCashBalance || 0),
+        openingBankBalance: Number(form.openingBankBalance || 0),
         warehouseLocations: warehouseLocations.length ? warehouseLocations : ['Main Godown'],
       });
 
@@ -281,6 +295,8 @@ function Settings() {
         upiId: s.upiId || '',
         bankDetails: s.bankDetails || '',
         monthlyWarehouseRent: String(s.monthlyWarehouseRent ?? 0),
+        openingCashBalance: String(s.openingCashBalance ?? 0),
+        openingBankBalance: String(s.openingBankBalance ?? 0),
         warehouseLocationsText: (s.warehouseLocations?.length ? s.warehouseLocations : ['Main Godown']).join(', '),
       });
       setSuccess('Settings saved.');
@@ -733,6 +749,50 @@ function Settings() {
                 onChange={updateField}
                 placeholder="Main Godown, Shop"
                 value={form.warehouseLocationsText}
+              />
+            </label>
+
+            <label>
+              Opening Cash Balance (Galla)
+              <input
+                min="0"
+                name="openingCashBalance"
+                onBlur={touchField}
+                onChange={updateField}
+                placeholder="0.00"
+                step="0.01"
+                type="number"
+                value={form.openingCashBalance}
+                {...fieldProps(
+                  touchedError(fieldErrors, touched, 'openingCashBalance'),
+                  'settings-opening-cash-error'
+                )}
+              />
+              <FieldError
+                id="settings-opening-cash-error"
+                message={touchedError(fieldErrors, touched, 'openingCashBalance')}
+              />
+            </label>
+
+            <label>
+              Opening Bank / UPI Balance
+              <input
+                min="0"
+                name="openingBankBalance"
+                onBlur={touchField}
+                onChange={updateField}
+                placeholder="0.00"
+                step="0.01"
+                type="number"
+                value={form.openingBankBalance}
+                {...fieldProps(
+                  touchedError(fieldErrors, touched, 'openingBankBalance'),
+                  'settings-opening-bank-error'
+                )}
+              />
+              <FieldError
+                id="settings-opening-bank-error"
+                message={touchedError(fieldErrors, touched, 'openingBankBalance')}
               />
             </label>
 

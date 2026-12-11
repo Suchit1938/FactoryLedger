@@ -2405,3 +2405,43 @@ body.dark-theme .toast button:hover {
   margin: 0;
   padding-top: 8px;
 }
+
+.register-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.register-filter-pills {
+  margin-bottom: 12px;
+}
+
+.register-cashbook-grid .metric-card p {
+  margin: 4px 0 0;
+}
+
+.amount-in {
+  color: var(--success);
+}
+
+.amount-out {
+  color: var(--danger);
+}
+
+.daily-register-page .command-actions a.secondary-button {
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  display: inline-flex;
+  font-weight: 800;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  text-decoration: none;
+}
+
+.daily-register-page .command-actions a.secondary-button:hover {
+  background: var(--bg);
+}

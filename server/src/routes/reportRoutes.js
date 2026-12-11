@@ -2,6 +2,7 @@ const express = require('express');
 const requireAuth = require('../middleware/authMiddleware');
 const {
   getCustomerDuesReport,
+  getDailyRegister,
   getDashboard,
   getExpensesReport,
   getLowStockReport,
@@ -18,6 +19,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get('/dashboard', getDashboard);
+router.get('/daily-register', getDailyRegister);
 router.get('/sales', getSalesReport);
 router.get('/purchases', requireAuth.requireOwner, getPurchasesReport);
 router.get('/customer-dues', getCustomerDuesReport);
